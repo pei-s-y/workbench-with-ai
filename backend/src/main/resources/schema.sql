@@ -55,6 +55,14 @@ CREATE TABLE IF NOT EXISTS task_progress (
   PRIMARY KEY(project_id,task_id),
   FOREIGN KEY(project_id,task_id) REFERENCES task(project_id,id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS task_deadline (
+  project_id INTEGER NOT NULL,
+  task_id TEXT NOT NULL,
+  deadline TEXT NOT NULL,
+  PRIMARY KEY(project_id,task_id),
+  FOREIGN KEY(project_id,task_id) REFERENCES task(project_id,id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS task_by_parent ON task(project_id,parent_id);
 CREATE TABLE IF NOT EXISTS inbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   title TEXT NOT NULL,
@@ -95,3 +103,12 @@ CREATE TABLE IF NOT EXISTS fixed_block (
   CHECK(starts >= 450 AND ends <= 1440 AND starts < ends)
 );
 CREATE INDEX IF NOT EXISTS fixed_block_day ON fixed_block(day);
+CREATE TABLE IF NOT EXISTS knowledge_turn (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES project(id),
+  question TEXT NOT NULL,
+  attachment TEXT NOT NULL,
+  attachment_text TEXT NOT NULL,
+  answer TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS knowledge_turn_project ON knowledge_turn(project_id,id);

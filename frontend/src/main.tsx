@@ -3,7 +3,7 @@ import {createRoot} from "react-dom/client";
 import "./style.css";
 
 type Project = {id: number; title: string; category: string; deadline: string};
-type Task = {id: string; parentId: string | null; title: string; starts: string; ends: string};
+type Task = {id: string; parentId: string | null; title: string; starts: string; ends: string; deadline?:string};
 type Draft = {revision?: string; tasks?: Task[]; applied?: boolean};
 type Status = "todo" | "doing" | "done";
 type Progress = {task_id:string; status:Status; actual_minutes:number|null};
@@ -21,8 +21,10 @@ type FixedBlock = {id:number; title:string; starts:number; ends:number};
 const quarterHours=Array.from({length:66},(_,i)=>450+i*15);
 
 async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const upload=body instanceof FormData;
   const response = await fetch("/api" + path, {
-    method, headers: {"Content-Type":"application/json"}, body: body === undefined ? undefined : JSON.stringify(body)
+    method, headers:upload?undefined:{"Content-Type":"application/json"},
+    body:body===undefined?undefined:upload?body:JSON.stringify(body)
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || "操作失败，请重试");
@@ -40,6 +42,86 @@ const delta = (from: string, to: string) => Math.round((Date.parse(to) - Date.pa
 const time = (minutes: number) => [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2,"0")).join(":");
 const statusLabels: Record<Status,string> = {todo:"待办",doing:"进行中",done:"已完成"};
 
+function KnowledgeChat({detail,busy,run,saved,notify,dirty,openDraft}: {
+  detail:Detail; busy:boolean; run:(action:()=>Promise<void>)=>Promise<void>;
+  saved:(detail:Detail)=>void; notify:(message:string)=>void;
+  dirty:boolean; openDraft:(detail:Detail)=>void;
+}) {
+  type Turn={id:number;question:string;attachment:string;answer:string};
+  type ChatResult={turns:Turn[];tasks?:Task[];revision?:string};
+  const [turns,setTurns]=useState<Turn[]>([]);
+  const [proposal,setProposal]=useState<ChatResult>();
+  const [error,setError]=useState("");
+  const path="/projects/"+detail.project.id;
+  function previewRows(parentId:string|null):React.ReactNode {
+    return proposal?.tasks?.filter(task=>task.parentId===parentId).map(task=><li key={task.id}>
+      {task.title} · {task.starts} 至 {task.ends}{task.deadline && " · 截止 "+task.deadline}
+      {proposal.tasks?.some(child=>child.parentId===task.id) && <ul>{previewRows(task.id)}</ul>}
+    </li>);
+  }
+  useEffect(()=>{
+    let active=true;
+    api<Turn[]>(path+"/knowledge-chat").then(data=>{if(active)setTurns(data);})
+      .catch(issue=>{if(active)setError(issue.message);});
+    return ()=>{active=false;};
+  },[path]);
+  return <section className="card knowledgeChat">
+    <h2>项目对话</h2>
+    {error && <p className="alert" role="alert">{error}</p>}
+    {!!turns.length && <div className="chatHistory">
+      {turns.map((turn,index)=><article key={turn.id}>
+        <div className="questionBubble">{turn.question}{turn.attachment && <small>附件 · {turn.attachment}</small>}</div>
+        <details open={index===turns.length-1 || undefined}><summary>查看 AI 答复</summary>
+          <p className="material">{turn.answer}</p>
+          <button disabled={busy} onClick={()=>void run(async()=>{
+            saved(await api<Detail>(path+"/materials","POST",{title:"问答 · "+turn.question.slice(0,45),body:turn.answer}));
+            notify("答复已保存为项目资料。");
+          })}>保存答复为资料</button>
+        </details>
+      </article>)}
+    </div>}
+    {proposal?.tasks && <details open>
+      <summary>排期草稿预览 · {proposal.tasks.length} 项</summary>
+      <ul>{previewRows(null)}</ul>
+      {dirty && <p className="notice">请先处理项目排期页里未保存的编辑。</p>}
+      <div className="actions">
+        <button type="button" className="primary" disabled={busy || dirty} onClick={()=>void run(async()=>{
+          const data=await api<Detail>(path+"/draft","PUT",{revision:proposal.revision,tasks:proposal.tasks});
+          openDraft(data);
+          notify("草稿已保存。请核对日期后确认应用。");
+        })}>保存并查看草稿</button>
+        <button type="button" disabled={busy} onClick={()=>setProposal(undefined)}>放弃预览</button>
+      </div>
+    </details>}
+    <form onSubmit={event=>{
+      event.preventDefault();
+      const form=event.currentTarget;
+      const data=new FormData(form);
+      if(!data.get("materialId"))data.delete("materialId");
+      const attachment=data.get("file");
+      if(attachment instanceof File && !attachment.size)data.delete("file");
+      data.set("assistant","true");
+      void run(async()=>{
+        const result=await api<ChatResult>(path+"/knowledge-chat","POST",data);
+        setTurns(result.turns);
+        if(result.tasks)setProposal(result);
+        form.reset();
+      });
+    }}>
+      <label>问题<textarea name="question" rows={2} required maxLength={3000} disabled={busy}
+        placeholder="例如：根据官网规则把报名拆成每日任务，截止前留两天"/></label>
+      <div className="workflowSources">
+        <label>选择项目资料（可选）<select name="materialId" disabled={busy}><option value="">不指定资料</option>
+          {detail.materials.filter(item=>!item.stale).map(item=><option value={item.id} key={item.id}>{item.title}</option>)}
+        </select></label>
+        <label>文件或照片（可选，≤ 4 MB）<input type="file" name="file" disabled={busy} accept=".txt,.md,.csv,.pdf,.docx,.png,.jpg,.jpeg"/></label>
+      </div>
+      <p className="muted">发送后，选中的正文或附件会交给已配置的模型处理。照片需要模型支持图片输入。</p>
+      <button className="primary" disabled={busy}>发送</button>
+    </form>
+  </section>;
+}
+
 function DraftRevision({project,tasks,busy,run,adopt}: {
   project:Project; tasks:Task[]; busy:boolean; run:(action:()=>Promise<void>)=>Promise<void>;
   adopt:(tasks:Task[])=>Promise<void>;
@@ -51,12 +133,12 @@ function DraftRevision({project,tasks,busy,run,adopt}: {
   const changes=[...new Set([...before.keys(),...after.keys()])].flatMap(id=>{
     const old=before.get(id), next=after.get(id);
     if(old && next && old.title===next.title && old.starts===next.starts &&
-      old.ends===next.ends && old.parentId===next.parentId) return [];
+      old.ends===next.ends && old.parentId===next.parentId && old.deadline===next.deadline) return [];
     return [{id,old,next,label:!old?"新增":!next?"删除":"调整"}];
   });
   const describe=(task:Task,records:Map<string,Task>)=>
     (task.parentId ? (records.get(task.parentId)?.title ?? "")+" / " : "")+
-    task.title+" · "+task.starts+" 至 "+task.ends;
+    task.title+" · "+task.starts+" 至 "+task.ends+(task.deadline?" · 截止 "+task.deadline:"");
   return <details className="revisionPanel">
     <summary>请 AI 调整排期</summary>
     <form onSubmit={e=>{
@@ -136,9 +218,115 @@ const workflowSteps: {key:WorkflowStep;title:string}[] = [
 ];
 const workspaceNav: {title:string; pages:Page[]}[] = [
   {title:"项目与资料",pages:["临时收集","知识库","AI 助理","AI 拆解"]},
-  {title:"排期与执行",pages:["待分配池","项目排期","月总览","今日时间表"]},
+  {title:"任务看板",pages:["今日时间表","月总览","项目排期","待分配池"]},
   {title:"检查进度",pages:["项目风险","复盘"]}
 ];
+const projectCategories=["课程","竞赛","考研","副业","学校作业"];
+
+function NewProject({busy,dirty,run,onCreated}: {
+  busy:boolean; dirty:boolean; run:(action:()=>Promise<void>)=>Promise<void>; onCreated:(id:number)=>Promise<void>;
+}) {
+  const [category,setCategory]=useState("");
+  const [title,setTitle]=useState("");
+  const [deadline,setDeadline]=useState(today);
+  const [url,setUrl]=useState("");
+  const [notice,setNotice]=useState("");
+  const [confirmed,setConfirmed]=useState(false);
+  const [search,setSearch]=useState<SearchResult>();
+  const [preview,setPreview]=useState<{summary:string;deadline?:string}>();
+  const competition=category==="竞赛";
+  function resetNotice(nextUrl:string) {
+    setUrl(nextUrl);
+    setPreview(undefined);
+    setConfirmed(false);
+    setDeadline("");
+  }
+  return <section className="card"><h2>新建项目</h2>
+    <form onSubmit={event=>{
+      event.preventDefault();
+      if(competition && !confirmed)return;
+      void run(async()=>{
+        const result=await api<{id:number}>("/projects","POST",{
+          category,title,deadline,...(competition?{officialUrl:url,officialSummary:preview?.summary}:{})
+        });
+        await onCreated(result.id);
+        setCategory("");setTitle("");setUrl("");setNotice("");setConfirmed(false);
+        setSearch(undefined);setPreview(undefined);setDeadline(today);
+      });
+    }}>
+      <fieldset disabled={busy} className="projectFields">
+        <label>类别<select name="category" required value={category} onChange={event=>{
+          setCategory(event.target.value);
+          resetNotice("");setNotice("");setSearch(undefined);
+          setDeadline(event.target.value==="竞赛"?"":today);
+        }}>
+          <option value="" disabled>请选择类别</option>
+          {projectCategories.map(item=><option key={item}>{item}</option>)}
+        </select></label>
+        <label>项目名<input name="title" value={title} required placeholder="例如 应用创作大赛" onChange={event=>{
+          setTitle(event.target.value);setSearch(undefined);
+          if(competition){resetNotice("");setNotice("");}
+        }}/></label>
+        {competition && <>
+          <label>官网公告链接<input type="url" required value={url} placeholder="粘贴官网公告，或先按项目名搜索"
+            onChange={event=>resetNotice(event.target.value)}/></label>
+          <div className="actions">
+            <button type="button" disabled={!title.trim()} onClick={()=>{
+              setSearch(undefined);
+              void run(async()=>setSearch(await api<SearchResult>("/projects/competition-notice/search","POST",{query:title})));
+            }}>搜索官网候选</button>
+            {title.trim() && <a className="searchExternal" target="_blank" rel="noreferrer"
+              href={"https://www.baidu.com/s?wd="+encodeURIComponent(title+" 官网 官方通知")}>在百度打开</a>}
+          </div>
+          {search && <details open><summary>官网候选 · {search.sources.length} 条</summary>
+            <ul className="sourceLinks">{search.sources.map(source=><li key={source.url}>
+              <a href={source.url} target="_blank" rel="noreferrer">{source.title || source.url}</a>{" "}
+              <button type="button" onClick={()=>{resetNotice(source.url);setNotice("");}}>选用</button>
+            </li>)}</ul>
+          </details>}
+          <details><summary>网页读取失败？粘贴官网正文</summary>
+            <label>官网公告正文<textarea rows={4} value={notice} maxLength={24000} onChange={event=>{
+              setNotice(event.target.value);resetNotice(url);
+            }}/></label>
+          </details>
+          <button type="button" disabled={!title.trim() || !url.trim()} onClick={()=>{
+            setPreview(undefined);setConfirmed(false);setDeadline("");
+            void run(async()=>{
+              const result=await api<{summary:string;deadline?:string}>("/projects/competition-notice/preview","POST",{title,url,notice});
+              setPreview(result);
+              setDeadline(result.deadline ?? "");
+            });
+          }}>{notice.trim()?"从已粘贴的公告提取":"读取官网并提取提交日期"}</button>
+          {preview && <>
+            {!preview.deadline && <p className="notice">未找到明确的作品提交日，请核对官网后填写。</p>}
+            <details><summary>查看提取依据与参赛要求</summary><p className="material">{preview.summary}</p></details>
+          </>}
+        </>}
+        <label>{competition?"作品提交截止日":"截止日期"}<input name="deadline" type="date" required value={deadline} onChange={event=>{
+          setDeadline(event.target.value);setConfirmed(false);
+        }}/></label>
+        {competition && <label className="check"><input type="checkbox" required checked={confirmed} disabled={!url || !deadline}
+          onChange={event=>setConfirmed(event.target.checked)}/>我已核对官网公告和作品提交截止日</label>}
+        <button className="primary" disabled={busy || dirty || competition && !confirmed}>创建项目</button>
+      </fieldset>
+    </form>
+  </section>;
+}
+
+function taskBranch(tasks:Task[],root:string) {
+  const ids=new Set([root]);
+  const children=new Map<string,string[]>();
+  for(const task of tasks) {
+    if(!task.parentId)continue;
+    const siblings=children.get(task.parentId) ?? [];
+    siblings.push(task.id);
+    children.set(task.parentId,siblings);
+  }
+  for(const id of ids) {
+    for(const child of children.get(id) ?? [])ids.add(child);
+  }
+  return ids;
+}
 
 function ModelConnection({busy,run,notify}: {
   busy:boolean; run:(action:()=>Promise<void>)=>Promise<void>; notify:(text:string)=>void;
@@ -169,6 +357,7 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
   const note=detail.workflow.find(item=>item.step===step);
   const activeGoal=detail.workflow.some(item=>item.step==="goal" && !item.stale);
   const [body,setBody]=useState(note?.stale?"":note?.body ?? "");
+  const [deadline,setDeadline]=useState("");
   const [source,setSource]=useState("");
   const [example,setExample]=useState("");
   const [query,setQuery]=useState(detail.project.title);
@@ -208,10 +397,10 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
       </div>
       {search && <>
         {search.engine && <p className="muted">{search.engine} 返回 {search.sources.length} 条候选资料，请核对页面后选择。</p>}
-        {search.summary && <p className="material">{search.summary}</p>}
+        {search.summary && <details><summary>查看搜索摘要</summary><p className="material">{search.summary}</p></details>}
         <ul className="sourceLinks">{search.sources.map(link=><li key={link.url}>
           <a href={link.url} target="_blank" rel="noreferrer">{link.title || link.url}</a>
-          {link.snippet && <p className="muted">{link.snippet}</p>}
+          {link.snippet && <details><summary>查看资料摘要</summary><p className="muted">{link.snippet}</p></details>}
           {search.engine && <button disabled={busy} onClick={()=>saveSearch(link.title,
             "来源："+link.url+"\n\n"+(link.snippet ?? ""))}>选用这条资料</button>}
         </li>)}</ul>
@@ -229,17 +418,28 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
         {docs.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
       </select></label>}
       <button disabled={busy || !source || goalMissing || source===example} onClick={()=>void run(async()=>{
-        const result=await api<{summary:string}>(base+"/preview","POST",{
+        const result=await api<{summary:string;deadline?:string}>(base+"/preview","POST",{
           materialId:Number(source),exampleId:example?Number(example):null
         });
         setBody(result.summary);
+        if(step==="rules")setDeadline(result.deadline ?? "");
         notify("已生成结果，请核对并确认。");
       })}>{step==="rules"?"提取规则":"分析作品差距"}</button>
     </div>}
     <label>{editableLabel}<textarea rows={6} value={body} maxLength={20000} disabled={busy}
       onChange={e=>setBody(e.target.value)} placeholder="可手动填写，也可修改已生成的内容" /></label>
+    {step==="rules" && <>
+      <label>核对项目提交截止日（留空保留 {detail.project.deadline}）
+        <input type="date" value={deadline} disabled={busy} onChange={e=>setDeadline(e.target.value)}/></label>
+      <details><summary>已知官网链接？读取公告正文</summary>
+        <PublicPageImport project={detail.project} busy={busy} run={run} notify={notify} saved={data=>{
+          saved(data);
+          setSource(String(data.materials.at(-1)?.id ?? ""));
+        }}/>
+      </details>
+    </>}
     <button className="primary" disabled={busy || goalMissing || !body.trim()} onClick={()=>void run(async()=>{
-      const result=await api<Detail>(base,"PUT",{body});
+      const result=await api<Detail>(base,"PUT",{body,deadline:step==="rules"?deadline:null});
       saved(result);
       notify("已确认并保存到项目知识库。");
     })}>确认并存入知识库</button>
@@ -331,13 +531,15 @@ function PendingPool({project,busy,run,onAssigned}: {
   </section>;
 }
 
-function AssistantPlan({detail, busy, run, onConfirmed, notify}: {
+function AssistantPlan({detail, busy, run, onConfirmed, notify, openBreakdown}: {
   detail?: Detail; busy: boolean; run: (action:()=>Promise<void>)=>Promise<void>;
   onConfirmed: (detail:Detail, date:string|undefined, hasUndated:boolean)=>void; notify: (message:string)=>void;
+  openBreakdown:()=>void;
 }) {
   const [materialId,setMaterialId] = useState(0);
   const [items,setItems] = useState<(PlanItem & {key:string})[]>([]);
   const [batch,setBatch] = useState(()=>crypto.randomUUID());
+  const [emptyPlan,setEmptyPlan]=useState(false);
   const path = "/projects/"+detail?.project.id+"/assistant";
   const patch = (key:string, change:Partial<PlanItem>) => {
     setItems(items.map(item=>item.key===key?{...item,...change}:item));
@@ -349,6 +551,7 @@ function AssistantPlan({detail, busy, run, onConfirmed, notify}: {
       if(items.length && !window.confirm("切换资料会清空当前待确认列表，继续吗？")) return;
       setMaterialId(Number(e.target.value));
       setItems([]);
+      setEmptyPlan(false);
       setBatch(crypto.randomUUID());
     }}>
       <option value="">选择当前项目的知识库资料</option>
@@ -360,6 +563,7 @@ function AssistantPlan({detail, busy, run, onConfirmed, notify}: {
         if(items.length && !window.confirm("重新识别会替换当前待确认列表，继续吗？")) return;
         void run(async()=>{
           const result=await api<{items:PlanItem[]}>(path+"/preview","POST",{materialId});
+          setEmptyPlan(result.items.length===0);
           setItems(result.items.map(item=>({...item,key:crypto.randomUUID()})));
           setBatch(crypto.randomUUID());
           notify(result.items.length?"请核对识别结果。":"这份资料中未识别到已有计划。");
@@ -367,6 +571,8 @@ function AssistantPlan({detail, busy, run, onConfirmed, notify}: {
       }}>识别已有计划</button>
       <button disabled={busy || !materialId || items.length>=100} onClick={()=>setItems([...items,{key:crypto.randomUUID(),title:"",day:null}])}>＋ 手动加一条</button>
     </div>
+    {emptyPlan && <p className="notice">如果这是赛事公告或需求文档，可以先生成新任务。 <button
+      disabled={busy} onClick={openBreakdown}>去 AI 拆解</button></p>}
     {items.length>0 && <form onSubmit={e=>{
       e.preventDefault();
       void run(async()=>{
@@ -446,34 +652,63 @@ function MonthOverview({month, setMonth, openDay}: {
 
 function ProjectRisks({project,tasks,progress,openDay}: {project?:Project;tasks:Task[];progress:Progress[];openDay:(day:string)=>void}) {
   const [reference,setReference] = useState(today);
-  const [windowDays,setWindowDays] = useState(7);
+  const [windowDays,setWindowDays] = useState(3);
+  const [branch,setBranch] = useState("");
   const complete=new Set(progress.filter(item=>item.status==="done").map(item=>item.task_id));
-  const risks = tasks.filter(task=>task.parentId!==null && !complete.has(task.id))
-    .map(task=>({task, remaining:delta(reference,task.ends)}))
+  const parents=new Set(tasks.map(task=>task.parentId));
+  const records=new Map(tasks.map(task=>[task.id,task]));
+  const selected=records.has(branch)?taskBranch(tasks,branch):undefined;
+  function ancestry(task:Task) {
+    const path:Task[]=[];
+    let current:Task|undefined=task;
+    while(current) {
+      path.unshift(current);
+      current=current.parentId?records.get(current.parentId):undefined;
+    }
+    return path;
+  }
+  const risks = tasks.filter(task=>task.parentId!==null && !parents.has(task.id) && !complete.has(task.id)
+      && (!selected || selected.has(task.id)))
+    .map(task=>({task, remaining:delta(reference,task.deadline ?? task.ends)}))
     .filter(item=>item.remaining>=0 && item.remaining<=windowDays)
     .sort((a,b)=>a.remaining-b.remaining);
+  const groups=new Map<string,typeof risks>();
+  for(const risk of risks) {
+    const root=ancestry(risk.task)[0];
+    groups.set(root.id,[...(groups.get(root.id) ?? []),risk]);
+  }
   return <section className="card">
     <div className="sectionHead">
-      <div><h2>{project?.title ?? "项目风险"}</h2><p className="muted">按该项目正式子任务的计划结束日筛选。</p></div>
+      <div><h2>{project?.title ?? "项目风险"}</h2><p className="muted">优先按任务截止日筛选，未填时按计划结束日。</p></div>
       <div className="actions">
         <label>基准日期<input type="date" value={reference} onChange={e=>{if(e.target.value)setReference(e.target.value);}} /></label>
         <label>截止范围<select value={windowDays} onChange={e=>setWindowDays(Number(e.target.value))}>
           <option value={3}>未来 3 天</option><option value={7}>未来 7 天</option>
         </select></label>
+        <label>作业范围<select value={selected?branch:""} onChange={e=>setBranch(e.target.value)}>
+          <option value="">全部作业</option>
+          {tasks.filter(task=>parents.has(task.id)).map(task=><option key={task.id} value={task.id}>
+            {ancestry(task).map(item=>item.title).join(" / ")}
+          </option>)}
+        </select></label>
       </div>
     </div>
-    {risks.map(({task,remaining})=><div className="riskRow" key={task.id}>
-      <div><small>{tasks.find(parent=>parent.id===task.parentId)?.title}</small><strong>{task.title}</strong></div>
-      <span className={remaining<=3?"urgent":"muted"}>{remaining===0?"今天截止":"剩余 "+remaining+" 天"}</span>
-      <button onClick={()=>openDay(task.ends)}>{task.ends} 查看当天</button>
-    </div>)}
+    {[...groups].map(([root,items])=><details key={root} open={groups.size===1 || undefined}>
+      <summary>{records.get(root)?.title} · {items.length} 项</summary>
+      {items.map(({task,remaining})=><div className="riskRow" key={task.id}>
+        <div><small>{ancestry(task).slice(1,-1).map(item=>item.title).join(" / ")}</small><strong>{task.title}</strong></div>
+        <span className={remaining<=3?"urgent":"muted"}>{remaining===0?"今天截止":"剩余 "+remaining+" 天"}</span>
+        <button onClick={()=>openDay(task.ends)}>{task.deadline ?? task.ends} · 查看计划</button>
+      </div>)}
+    </details>)}
     {!risks.length && <p className="empty">{project?"所选范围内没有即将截止的子任务。":"请先创建或选择项目。"}</p>}
   </section>;
 }
 
 function Review({detail}: {detail?:Detail}) {
   const progress=new Map(detail?.progress.map(item=>[item.task_id,item]));
-  const tasks=(detail?.official ?? []).filter(task=>task.parentId!==null);
+  const parents=new Set(detail?.official.map(item=>item.parentId));
+  const tasks=(detail?.official ?? []).filter(task=>task.parentId!==null && !parents.has(task.id));
   const completed=tasks.filter(task=>progress.get(task.id)?.status==="done").length;
   const actual=tasks.reduce((sum,task)=>sum+(progress.get(task.id)?.actual_minutes ?? 0),0);
   return <section className="card">
@@ -507,6 +742,8 @@ function Workbench() {
   const [workflowStep,setWorkflowStep] = useState<WorkflowStep>("rules");
   const [autoArrange,setAutoArrange] = useState(false);
   const [autoStart,setAutoStart] = useState(1140);
+  const [scheduleStart,setScheduleStart] = useState("");
+  const [bufferDays,setBufferDays] = useState(1);
   const [collapsed,setCollapsed] = useState<Set<string>>(new Set());
   const project = detail?.project;
   const projectPath = "/projects/" + project?.id;
@@ -574,7 +811,8 @@ function Workbench() {
     const source = tasks.find(task => task.id === id);
     if (!source) return;
     const shift = delta(source.starts, day);
-    change(tasks.map(task => task.id === id || task.parentId === id ?
+    const ids=taskBranch(tasks,id);
+    change(tasks.map(task => ids.has(task.id) ?
       {...task, starts: dateShift(task.starts, shift), ends: dateShift(task.ends, shift)} : task));
   }
   function dropTask(data: DataTransfer, day: string) {
@@ -664,27 +902,43 @@ function Workbench() {
   const monthStart = month + "-01";
   const monthLength = new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).getUTCDate();
   const displayTasks = official ? detail?.official ?? [] : tasks;
-  const ordered = displayTasks.filter(t => t.parentId === null)
-    .flatMap(parent => collapsed.has(parent.id)?[parent]:[parent,...displayTasks.filter(t => t.parentId === parent.id)]);
+  function taskRows(parentId:string|null,depth=0):{task:Task;depth:number}[] {
+    return displayTasks.filter(task=>task.parentId===parentId).flatMap(task=>[
+      {task,depth},...(collapsed.has(task.id)?[]:taskRows(task.id,depth+1))
+    ]);
+  }
+  const ordered = taskRows(null);
   const waiting = schedule.filter(task=>task.minutes===null);
   const categories = [...new Set(waiting.map(task=>task.category))];
 
   return <div className="shell">
     <aside><div className="brand"><span>日</span><div>项目工作台<small>本机工作区</small></div></div>
-      <nav>{workspaceNav.map(group=><section className="navGroup" key={group.title}><h2>{group.title}</h2>
+      <nav>{workspaceNav.map(group=><details className="navGroup" key={group.title} open>
+        <summary>{group.title}</summary>
+        <div className="navItems">
         {group.pages.map(item => <button key={item} className={page===item?"active":""} aria-current={page===item?"page":undefined} disabled={busy} onClick={()=>setPage(item)}>
         <span aria-hidden="true">{{"临时收集":"⊞","知识库":"▤","AI 助理":"◇","AI 拆解":"✧","待分配池":"▧","项目排期":"▥","月总览":"▦","今日时间表":"◷","项目风险":"⚑","复盘":"↺"}[item]}</span>{item}
-      </button>)}</section>)}</nav>
+      </button>)}
+        </div>
+      </details>)}</nav>
+      <details className="navGroup projectTree" open>
+        <summary>当前项目与分类</summary>
+        {[...new Set([...projectCategories,...projects.map(item=>item.category)])].map(category=>{
+          const children=projects.filter(item=>item.category===category);
+          return <details key={category} open={project?.category===category || undefined}>
+            <summary>{category}<small>{children.length}</small></summary>
+            {children.length ? children.map(item=><button key={item.id} type="button"
+              className={item.id===project?.id?"active":""}
+              aria-current={item.id===project?.id?"true":undefined} disabled={busy}
+              onClick={()=>{if(item.id!==project?.id)switchProject(String(item.id));}}>{item.title}</button>)
+              : <small>暂无项目</small>}
+          </details>;
+        })}
+      </details>
     </aside>
     <main>
-      <header><div><p className="eyebrow">{project ? project.category+" / "+project.title : "工作区"}</p><h1>{page}</h1></div>
-        <label className="projectSelect">当前项目<select disabled={busy || !projects.length} value={project?.id ?? ""} onChange={event=>switchProject(event.target.value)}>
-          {!projects.length && <option value="">尚无项目</option>}
-          {[...new Set(projects.map(item=>item.category))].map(category=><optgroup key={category} label={category}>
-            {projects.filter(item=>item.category===category).map(p=><option key={p.id} value={p.id}>{p.title}</option>)}
-          </optgroup>)}
-        </select></label>
-      </header>
+      <header><div><p className="eyebrow">{project ? <>{project.category} / <button type="button" className="projectLink"
+        onClick={()=>setPage("知识库")}>{project.title}</button></> : "工作区"}</p><h1>{page}</h1></div></header>
       {error && <p role="alert" className="alert">{error}</p>}
       {notice && <p role="status" className="notice">{notice}</p>}
       {busy && <p role="status" className="notice">处理中…</p>}
@@ -693,26 +947,12 @@ function Workbench() {
         setNotice("资料已移入项目知识库。");
       }} />}
       {page==="知识库" && <div className="two">
-        <section className="card"><h2>新建项目</h2>
-          <form onSubmit={event=>{
-            event.preventDefault();
-            const form = event.currentTarget;
-            const data = Object.fromEntries(new FormData(form));
-            void run(async()=>{
-              const result = await api<{id:number}>("/projects","POST",data);
-              setProjects(await api<Project[]>("/projects"));
-              receive(await api<Detail>("/projects/"+result.id));
-              setGoal("");
-              form.reset();
-              setNotice("项目已创建。");
-            });
-          }}>
-            <label>类别<input name="category" placeholder="例如 竞赛" required /></label>
-            <label>项目名<input name="title" placeholder="例如 应用创作大赛" required /></label>
-            <label>截止日期<input type="date" name="deadline" required defaultValue={today} /></label>
-            <button className="primary" disabled={busy || dirty}>创建项目</button>
-          </form>
-        </section>
+        <NewProject busy={busy} dirty={dirty} run={run} onCreated={async id=>{
+          setProjects(await api<Project[]>("/projects"));
+          receive(await api<Detail>("/projects/"+id));
+          setGoal("");
+          setNotice("项目已创建。");
+        }}/>
         <section className="card"><div className="sectionHead"><h2>项目资料</h2>
           {project && <button className="danger" disabled={busy} onClick={deleteCurrentProject}>删除当前项目</button>}
         </div>
@@ -748,13 +988,23 @@ function Workbench() {
           </> : <p className="muted">创建项目后可以录入资料。</p>}
         </section>
       </div>}
-      {page==="AI 助理" && <AssistantPlan key={project?.id} detail={detail} busy={busy} run={run} notify={setNotice}
+      {page==="AI 助理" && <>
+        {detail && <KnowledgeChat key={detail.project.id} detail={detail} busy={busy} run={run} saved={setDetail}
+          notify={setNotice} dirty={dirty} openDraft={data=>{
+            receive(data);
+            setMonth((data.draft.tasks?.[0]?.starts ?? today).slice(0,7));
+            setOfficial(false);
+            setPage("项目排期");
+          }}/>}
+        <AssistantPlan key={project?.id} detail={detail} busy={busy} run={run} notify={setNotice}
+        openBreakdown={()=>{setWorkflowStep("tasks");setPage("AI 拆解");}}
         onConfirmed={(data,first,hasUndated)=>{
           setDetail(data);
           if(first)setMonth(first.slice(0,7));
           setPage(hasUndated?"待分配池":"月总览");
           setNotice(hasUndated?"已确认：有日期的任务进入排期，其余进入待分配池。":"已有计划已写入正式排期。");
-        }} />}
+        }} />
+      </>}
       {page==="待分配池" && <PendingPool key={project?.id} project={project} busy={busy} run={run} onAssigned={data=>{
         setDetail(data);
         setNotice("已安排执行日期，可前往每日时间表选择具体时段。");
@@ -801,7 +1051,7 @@ function Workbench() {
                 onClick={()=>void run(async()=>{
                   const data=dirty ? await save() : detail;
                   receive(await api<Detail>(projectPath+"/apply/"+data?.draft.revision,"POST",{
-                    autoStartMinutes:autoArrange?autoStart:null
+                    autoStartMinutes:autoArrange?autoStart:null,startDay:scheduleStart || null,bufferDays
                   }));
                   setNotice(autoArrange ? "已确认应用并安排可用时段。可切换日期查看结果。" : "已确认应用，今日时间表已更新。");
                 })}>确认应用</button>
@@ -825,21 +1075,29 @@ function Workbench() {
               onChange={e=>setAutoStart(Number(e.target.value))}>
               {slots.filter(minutes=>minutes<=1320).map(minutes=><option key={minutes} value={minutes}>{time(minutes)}</option>)}
             </select></label>}
+            {autoArrange && <label>从哪天起排<input type="date" value={scheduleStart} min={today}
+              disabled={busy} onChange={e=>setScheduleStart(e.target.value)}/></label>}
+            {autoArrange && <label>截止前预留天数<input type="number" min={0} max={365} value={bufferDays}
+              disabled={busy} onChange={e=>{setBufferDays(e.target.valueAsNumber || 0);}}/></label>}
           </div>
-          {autoArrange && <p className="muted">每天从所选时刻起找 2 小时内的空档，每项暂排 30 分钟，最晚到项目截止日前一天。已有时段会避开，排不下的留在当天待排区。</p>}
+          {autoArrange && <p className="muted">每天从所选时刻起找 2 小时内的空档，每项暂排 30 分钟。截止前预留 {bufferDays} 天，已有时段会避开，排不下的留在当天待排区。</p>}
         </div>}
         <label className="month">显示月份<input type="month" value={month} onChange={e=>{if(e.target.value)setMonth(e.target.value);}} /></label>
+        <div className="actions">
+          <button disabled={!displayTasks.length} onClick={()=>setCollapsed(new Set(displayTasks.flatMap(task=>task.parentId?[task.parentId]:[])))}>全部折叠</button>
+          <button disabled={!collapsed.size} onClick={()=>setCollapsed(new Set())}>全部展开</button>
+        </div>
         <p className="muted">拖动色块可移动整段任务，拖动两端可调整起止日。拖动大任务会一起移动子任务。</p>
         <fieldset disabled={busy} className="scheduleField"><div className="scheduleGrid">
           <div className="row"><strong className="taskCell">{project?.title ?? "项目任务篮子"}</strong><div className="dates" style={{gridTemplateColumns:`repeat(${monthLength},minmax(32px,1fr))`}}>
             {Array.from({length:monthLength},(_,i)=><button key={i} className="date" onClick={()=>{setDay(dateShift(monthStart,i));setPage("今日时间表");}}>{i+1}</button>)}
           </div></div>
-          {ordered.map(task=>{
+          {ordered.map(({task,depth})=>{
             const first=Math.max(0,delta(monthStart,task.starts));
             const last=Math.min(monthLength-1,delta(monthStart,task.ends));
             return <div className="row" key={task.id}>
-              <div className={"taskCell "+(task.parentId?"child":"")} draggable={!official} onDragStart={event=>event.dataTransfer.setData("text/plain",task.id)}>
-                {!task.parentId && displayTasks.some(item=>item.parentId===task.id) && <button className="collapseTask"
+              <div className={"taskCell "+(task.parentId?"child":"")} style={{paddingLeft:8+depth*16}} draggable={!official} onDragStart={event=>event.dataTransfer.setData("text/plain",task.id)}>
+                {displayTasks.some(item=>item.parentId===task.id) && <button className="collapseTask"
                   aria-expanded={!collapsed.has(task.id)} onClick={()=>setCollapsed(current=>{
                     const next=new Set(current);
                     if(next.has(task.id))next.delete(task.id);else next.add(task.id);
@@ -849,15 +1107,17 @@ function Workbench() {
                   <strong>{task.title}</strong>
                   <button className="danger taskDelete" disabled={dirty || busy}
                     title={dirty?"先保存草稿修改，再删除正式任务":undefined}
-                    onClick={()=>deleteOfficialTask(project!.id,task.id,task.title,!task.parentId)}>删除正式任务</button>
+                    onClick={()=>deleteOfficialTask(project!.id,task.id,task.title,displayTasks.some(item=>item.parentId===task.id))}>删除正式任务</button>
                 </> : <>
                   <input aria-label="任务名" value={task.title} placeholder={task.parentId?"子任务名称":"大任务名称"} onChange={e=>edit(task.id,{title:e.target.value})}/>
                   <div className="taskDates">
                     <input aria-label="开始日期" type="date" value={task.starts} onChange={e=>{if(e.target.value) edit(task.id,{starts:e.target.value});}}/>
                     <input aria-label="结束日期" type="date" value={task.ends} onChange={e=>{if(e.target.value) edit(task.id,{ends:e.target.value});}}/>
                   </div>
-                  <div className="actions">{!task.parentId && <button onClick={()=>add(task.id)}>＋ 子任务</button>}
-                    <button onClick={()=>change(tasks.filter(t=>t.id!==task.id && t.parentId!==task.id))}>移除</button>
+                  {task.parentId && <label>任务截止日（可选）<input type="date" value={task.deadline ?? ""}
+                    onChange={e=>edit(task.id,{deadline:e.target.value || undefined})}/></label>}
+                  <div className="actions">{depth<3 && <button onClick={()=>{setCollapsed(current=>new Set([...current].filter(id=>id!==task.id)));add(task.id);}}>＋ 下级任务</button>}
+                    <button onClick={()=>{const ids=taskBranch(tasks,task.id);change(tasks.filter(t=>!ids.has(t.id)));}}>移除</button>
                   </div>
                 </>}
               </div>

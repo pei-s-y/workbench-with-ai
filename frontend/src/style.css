@@ -18,8 +18,24 @@ small{display:block;font-size:12px;font-weight:400}
 nav{display:grid;gap:6px}
 nav button{text-align:left;border-color:transparent;background:transparent;display:flex;gap:12px;padding:10px 12px}
 nav button.active{background:#eedfcd;color:#674226;font-weight:700}
-.navGroup{display:grid;gap:3px;padding-bottom:10px}
-.navGroup h2{padding:3px 12px;font-size:11px;font-weight:600;color:var(--muted)}
+.navGroup{margin:0;padding:0 0 10px;border:0}
+.navGroup>summary{padding:5px 12px;font-size:12px;font-weight:600;color:var(--muted);border-radius:8px}
+.navGroup>summary:hover{background:#f7eee3}
+.navGroup>summary:focus-visible{outline:2px solid #92653d;outline-offset:2px}
+.navItems{display:grid;gap:3px}
+.projectTree{border-top:1px solid var(--rule);padding-top:12px}
+.projectTree details{padding:5px 8px;margin-top:5px;border-top:0}
+.projectTree summary small{display:inline;margin-left:6px}
+.projectTree details>button{display:block;margin:3px 0 0 13px;border:0;text-align:left;padding:4px 6px;background:transparent;overflow-wrap:anywhere}
+.projectTree details>button.active{background:#eedfcd;color:#674226;font-weight:700}
+.projectLink{border:0;background:transparent;color:var(--ink);padding:0;text-decoration:underline;text-underline-offset:3px}
+.knowledgeChat{margin-bottom:18px}
+.projectFields{display:grid;gap:12px;border:0;padding:0;margin:0;min-width:0}
+.projectFields>button{justify-self:start}
+.chatHistory{display:grid;gap:12px;max-height:460px;overflow:auto;padding:12px 0}
+.questionBubble{white-space:pre-wrap;border-radius:10px;background:#eee0ce;padding:8px 10px;margin-left:12%;overflow-wrap:anywhere}
+.chatHistory article details{margin-top:4px;border:0;background:var(--paper);border-radius:9px}
+.chatHistory article button{margin-top:6px}
 main{padding:38px clamp(20px,4vw,58px) 60px;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}
 header,.sectionHead{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
 header{margin-bottom:24px}
@@ -52,7 +68,7 @@ summary{cursor:pointer}.material{white-space:pre-wrap;margin-top:8px}
 .taskDates{display:grid;grid-template-columns:1fr 1fr;gap:3px}
 .dates{display:grid;overflow:hidden}
 .date{border:0;border-radius:0;border-right:1px solid var(--rule);font-size:13px}
-.track>*{grid-row:1}.target{border-right:1px solid var(--rule);min-height:32px}.target:hover{background:#f9eadb}
+.track>*{grid-row:1}.target{min-height:32px}.target:nth-child(7n){border-right:1px solid var(--rule)}.target:hover{background:#f9eadb}
 .bar{align-self:center;z-index:1;border-radius:6px;background:#835637;color:#fff;padding:3px 6px;margin:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
 .bar.light,.dayCard{background:#efe1d0;color:#55371f}.bar[draggable=true],.dayCard[draggable=true]{cursor:grab}
 .bar{display:flex;align-items:center;gap:3px}
