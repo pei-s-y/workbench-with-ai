@@ -9,7 +9,14 @@ $priorAiBase = $env:WORKBENCH_AI_BASE_URL
 $priorAiModel = $env:WORKBENCH_AI_MODEL
 $priorAiKey = $env:WORKBENCH_AI_KEY
 $priorAiSearchModel = $env:WORKBENCH_AI_SEARCH_MODEL
+$priorAiVisionModel = $env:WORKBENCH_AI_VISION_MODEL
+$priorAiVisionKey = $env:WORKBENCH_AI_VISION_KEY
+$priorProxyHost = $env:WORKBENCH_PROXY_HOST
+$priorProxyPort = $env:WORKBENCH_PROXY_PORT
+$priorProxyUser = $env:WORKBENCH_PROXY_USER
+$priorProxyPassword = $env:WORKBENCH_PROXY_PASSWORD
 try {
+    . (Join-Path $PSScriptRoot 'proxy.ps1')
     $java = Join-Path $PSScriptRoot '.local\jdk\bin\java.exe'
     $release = 'backend-build'
     $current = Join-Path $PSScriptRoot '.local\backend-current.txt'
@@ -50,8 +57,24 @@ try {
             $env:WORKBENCH_AI_BASE_URL = $config.baseUrl
             $env:WORKBENCH_AI_MODEL = $config.model
             if (!$priorAiSearchModel) { $env:WORKBENCH_AI_SEARCH_MODEL = $config.searchModel }
+            if (!$priorAiVisionModel -and $config.visionModel) { $env:WORKBENCH_AI_VISION_MODEL = $config.visionModel }
+            if ($config.protectedVisionKey) {
+                $visionKey = ConvertTo-SecureString -String $config.protectedVisionKey
+                $env:WORKBENCH_AI_VISION_KEY = [pscredential]::new('workbench-ai',$visionKey).GetNetworkCredential().Password
+            }
         } catch {
             Write-Warning 'Cannot open the saved AI configuration. Run setup-ai.bat again.'
+        }
+    }
+    if (!(Test-DirectOutbound)) {
+        $proxy = Read-ProxyConfig
+        if ($proxy) {
+            $env:WORKBENCH_PROXY_HOST = $proxy.host
+            $env:WORKBENCH_PROXY_PORT = $proxy.port
+            $env:WORKBENCH_PROXY_USER = $proxy.user
+            $env:WORKBENCH_PROXY_PASSWORD = $proxy.password
+        } else {
+            Write-Warning 'Direct internet access is unavailable and no proxy is configured. AI and Feishu features will not work. Run setup-proxy.bat, then restart.'
         }
     }
     if ($OpenBrowser) {
@@ -77,6 +100,12 @@ try {
     $env:WORKBENCH_AI_MODEL = $priorAiModel
     $env:WORKBENCH_AI_KEY = $priorAiKey
     $env:WORKBENCH_AI_SEARCH_MODEL = $priorAiSearchModel
+    $env:WORKBENCH_AI_VISION_MODEL = $priorAiVisionModel
+    $env:WORKBENCH_AI_VISION_KEY = $priorAiVisionKey
+    $env:WORKBENCH_PROXY_HOST = $priorProxyHost
+    $env:WORKBENCH_PROXY_PORT = $priorProxyPort
+    $env:WORKBENCH_PROXY_USER = $priorProxyUser
+    $env:WORKBENCH_PROXY_PASSWORD = $priorProxyPassword
     $env:WORKBENCH_FEISHU_APP_ID = $priorFeishuId
     $env:WORKBENCH_FEISHU_APP_SECRET = $priorFeishuSecret
     if ($browserJob) { Remove-Job -Job $browserJob -Force }

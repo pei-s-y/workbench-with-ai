@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS day_slot (
   task_id TEXT NOT NULL,
   day TEXT NOT NULL,
   minutes INTEGER NOT NULL CHECK(minutes BETWEEN 450 AND 1410),
+  ends INTEGER,
   PRIMARY KEY(project_id,task_id,day),
   FOREIGN KEY(project_id,task_id) REFERENCES task(project_id,id) ON DELETE CASCADE
 );

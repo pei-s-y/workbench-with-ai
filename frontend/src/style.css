@@ -19,7 +19,7 @@ nav{display:grid;gap:6px}
 nav button{text-align:left;border-color:transparent;background:transparent;display:flex;gap:12px;padding:10px 12px}
 nav button.active{background:#eedfcd;color:#674226;font-weight:700}
 .navGroup{margin:0;padding:0 0 10px;border:0}
-.navGroup>summary{padding:5px 12px;font-size:12px;font-weight:600;color:var(--muted);border-radius:8px}
+.navGroup>summary{padding:5px 12px;font-size:15px;font-weight:700;color:#5c5245;border-radius:8px}
 .navGroup>summary:hover{background:#f7eee3}
 .navGroup>summary:focus-visible{outline:2px solid #92653d;outline-offset:2px}
 .navItems{display:grid;gap:3px}
@@ -80,6 +80,7 @@ summary{cursor:pointer}.material{white-space:pre-wrap;margin-top:8px}
 .dayGrid{margin-top:14px;display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,.43fr);gap:16px}
 .timeline{max-height:62vh;overflow:auto;border-top:1px solid var(--rule)}
 .slot{display:grid;grid-template-columns:65px 1fr;min-height:45px;border-bottom:1px solid var(--rule)}
+.slot.continued{background:#f4ecdf}
 .slot time{font-size:13px;color:var(--muted);padding:8px}
 .queue{background:#f9f3ea;border-radius:11px;padding:12px;align-self:start}
 .dayCard{padding:6px 10px;border-radius:7px;margin:4px 0;display:grid;gap:2px}

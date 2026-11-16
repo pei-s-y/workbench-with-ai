@@ -25,6 +25,7 @@
 
 ## 当前实现与待确认事项
 
+- 受限 PAC 代理网络下（公网域名不直连），构建经生成的 `.local/maven-settings.xml` 走认证代理，运行经 `WORKBENCH_PROXY_*` 环境变量传给 JVM；凭证由 `setup-proxy.bat` 一次性录入并加密保存在 `.local`，直连网络自动跳过。
 - 当前已有上述核心流程。项目对话的操作分类、拆解预览、改稿预览和草稿审核已用模拟模型验证。真实模型识别、真实官网读取和 PDF 附件仍需在实际配置下联调。
 - 现有模型接口以 OpenAI 兼容格式为主，项目支持配置 DeepSeek、Qwen 及其他兼容模型。网页读取依赖配置的 DeepSeek 网页工具，自动搜索也取决于所选服务支持的联网接口。保留「在百度打开」的外部搜索链接。百度搜索 API 已按要求去掉。
 - 飞书当前保留已授权新版云文档导入，深化对接范围待确认。甲方提过把流程整理为 Skill 并分阶段交付到她的 GitHub。当前先把工作台内的操作链路做顺，Skill 暂缓。目标 Agent、仓库和交付方式待确认。
@@ -41,6 +42,7 @@
 | `backend/src/main/java/local/workbench/Workbench.java` | 项目、问答、模型请求、草稿和排期接口 |
 | `backend/src/main/resources/schema.sql` | SQLite 数据结构 |
 | `setup.bat`、`run.bat`、`setup-ai.bat` | 本机安装、启动和模型配置入口 |
+| `setup-proxy.bat`、`proxy.ps1` | 受限网络一次性代理配置与公共助手（域账号凭证加密存 `.local/proxy-config.json`） |
 
 - 项目工具和依赖安装在本项目内，保持系统全局环境原样。脚本和批处理文件使用英文名。首次安装运行 `setup.bat`，平时双击 `run.bat`。
 - `data/workbench.db` 是本机实际数据。测试优先用临时数据库和模拟 API，检查旧数据还能使用。必要时用浏览器跑一遍「生成预览 → 保存草稿 → 确认应用 → 月总览与当天待安排区」。项目本机的 `.local/smoke.mjs` 如存在，可复用；它不随仓库分发。

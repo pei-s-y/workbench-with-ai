@@ -12,7 +12,10 @@ type WorkflowStep = ReviewStep | "tasks" | "schedule";
 type WorkflowNote = {step:ReviewStep; body:string; stale:number};
 type Detail = {project: Project; materials: {id: number; title: string; body: string; source_url?:string; workflow_step?:ReviewStep; stale?:number}[];
   draft: Draft; official: Task[]; progress:Progress[]; workflow:WorkflowNote[]};
-type DayTask = {project_id: number; id: string; title: string; category: string; project_title: string; minutes: number | null; status:Status; actual_minutes:number|null};
+type DayTask = {project_id: number; id: string; title: string; category: string; project_title: string; minutes: number | null; slot_ends: number | null; status:Status; actual_minutes:number|null};
+type ArrangeItem={title:string;day:string;start:number;end:number;conflict?:boolean};
+type AiArrangePreview={projectId:number;taskId:string;title:string;projectTitle:string;start:number;end:number};
+type ScheduleItem={title:string;weekday:number;start:number;end:number};
 type MonthTask = Pick<DayTask, "project_id" | "id" | "title" | "category" | "project_title"> & {starts: string; ends: string; parent_id: string | null};
 type Page = "临时收集" | "知识库" | "AI 助理" | "AI 拆解" | "待分配池" | "项目排期" | "月总览" | "今日时间表" | "项目风险" | "复盘";
 type PlanItem = {title: string; day: string | null};
@@ -48,9 +51,12 @@ function KnowledgeChat({detail,busy,run,saved,notify,dirty,openDraft}: {
   dirty:boolean; openDraft:(detail:Detail)=>void;
 }) {
   type Turn={id:number;question:string;attachment:string;answer:string};
-  type ChatResult={turns:Turn[];tasks?:Task[];revision?:string};
+  type ChatResult={turns:Turn[];tasks?:Task[];revision?:string;arrangement?:ArrangeItem[];
+    dayPlan?:{day:string;items:AiArrangePreview[]}};
   const [turns,setTurns]=useState<Turn[]>([]);
   const [proposal,setProposal]=useState<ChatResult>();
+  const [arrangement,setArrangement]=useState<ArrangeItem[]>();
+  const [dayPlan,setDayPlan]=useState<{day:string;items:AiArrangePreview[]}>();
   const [error,setError]=useState("");
   const path="/projects/"+detail.project.id;
   function previewRows(parentId:string|null):React.ReactNode {
@@ -93,6 +99,41 @@ function KnowledgeChat({detail,busy,run,saved,notify,dirty,openDraft}: {
         <button type="button" disabled={busy} onClick={()=>setProposal(undefined)}>放弃预览</button>
       </div>
     </details>}
+    {arrangement && !!arrangement.length && <details open>
+      <summary>固定时间安排 · {arrangement.length} 项</summary>
+      <ul className="revisionResult">{arrangement.map((item,index)=><li key={index}>
+        <span>{item.title} · {item.day} · {time(item.start)}–{time(item.end)}</span>
+        {item.conflict && <span className="urgent">与已有安排冲突，确认时会跳过</span>}
+      </li>)}</ul>
+      <div className="actions">
+        <button type="button" className="primary" disabled={busy} onClick={()=>void run(async()=>{
+          const result=await api<{added:number;skipped:number;detail:Detail}>(path+"/arrange","POST",
+            {items:arrangement.map(({title,day,start,end})=>({title,day,start,end}))});
+          setArrangement(undefined);
+          saved(result.detail);
+          notify("已添加 "+result.added+" 项固定时间安排"+(result.skipped
+            ?"，"+result.skipped+" 项因时间冲突跳过。"
+            :"。可前往今日时间表查看。"));
+        })}>确认添加到日程</button>
+        <button type="button" disabled={busy} onClick={()=>setArrangement(undefined)}>放弃</button>
+      </div>
+    </details>}
+    {dayPlan && !!dayPlan.items.length && <details open>
+      <summary>AI 日程建议 · {dayPlan.day} · {dayPlan.items.length} 项</summary>
+      <ul className="revisionResult">{dayPlan.items.map((item,index)=><li key={index}>
+        <span>{item.title} · {time(item.start)}–{time(item.end)}</span>
+        <small>{item.projectTitle}</small>
+      </li>)}</ul>
+      <div className="actions">
+        <button type="button" className="primary" disabled={busy} onClick={()=>void run(async()=>{
+          await api("/day/"+dayPlan.day+"/ai-arrange/confirm","POST",
+            {items:dayPlan.items.map(({projectId,taskId,start,end})=>({projectId,taskId,start,end}))});
+          notify("已按 AI 建议写入 "+dayPlan.day+" 的时间表。");
+          setDayPlan(undefined);
+        })}>应用安排</button>
+        <button type="button" disabled={busy} onClick={()=>setDayPlan(undefined)}>放弃</button>
+      </div>
+    </details>}
     <form onSubmit={event=>{
       event.preventDefault();
       const form=event.currentTarget;
@@ -105,11 +146,13 @@ function KnowledgeChat({detail,busy,run,saved,notify,dirty,openDraft}: {
         const result=await api<ChatResult>(path+"/knowledge-chat","POST",data);
         setTurns(result.turns);
         if(result.tasks)setProposal(result);
+        if(result.arrangement)setArrangement(result.arrangement);
+        if(result.dayPlan)setDayPlan(result.dayPlan);
         form.reset();
       });
     }}>
       <label>问题<textarea name="question" rows={2} required maxLength={3000} disabled={busy}
-        placeholder="例如：根据官网规则把报名拆成每日任务，截止前留两天"/></label>
+        placeholder="例如：明天14:00-16:00 写初稿；每周三 19:00-21:00 做真题；或直接说：帮我安排今天"/></label>
       <div className="workflowSources">
         <label>选择项目资料（可选）<select name="materialId" disabled={busy}><option value="">不指定资料</option>
           {detail.materials.filter(item=>!item.stale).map(item=><option value={item.id} key={item.id}>{item.title}</option>)}
@@ -734,6 +777,8 @@ function Workbench() {
   const [month,setMonth] = useState(today.slice(0,7));
   const [schedule,setSchedule] = useState<DayTask[]>([]);
   const [fixed,setFixed] = useState<FixedBlock[]>([]);
+  const [aiPlan,setAiPlan] = useState<AiArrangePreview[]>();
+  const [scheduleImport,setScheduleImport] = useState<{startDay:string;weeks:number;items:ScheduleItem[]}>();
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
   const [busy,setBusy] = useState(false);
@@ -779,6 +824,8 @@ function Workbench() {
     let active = true;
     setSchedule([]);
     setFixed([]);
+    setAiPlan(undefined);
+    setScheduleImport(undefined);
     Promise.all([api<DayTask[]>("/day/"+day),api<FixedBlock[]>("/day/"+day+"/fixed")])
       .then(([tasks,blocks]) => {if (active) {setSchedule(tasks);setFixed(blocks);}})
       .catch(issue => {if (active) setError(issue.message);});
@@ -1182,6 +1229,42 @@ function Workbench() {
             </select></label>
             <button disabled={busy}>添加固定时段</button>
           </form>
+          <details className="sourceSearch">
+            <summary>从图片导入课表（需要视觉模型）</summary>
+            <form className="poolForm" onSubmit={e=>{
+              e.preventDefault();
+              const form=e.currentTarget, data=new FormData(form);
+              void run(async()=>{
+                const result=await api<{items:ScheduleItem[];startDay:string;weeks:number}>("/schedule/ocr","POST",data);
+                setScheduleImport(result);
+                setNotice("已识别 "+result.items.length+" 条课程，请核对后导入。");
+              });
+            }}>
+              <label>课表截图<input type="file" name="file" required disabled={busy} accept=".png,.jpg,.jpeg"/></label>
+              <label>开始日期<input type="date" name="startDay" required disabled={busy} defaultValue={day}/></label>
+              <label>重复周数<input type="number" name="weeks" min="1" max="30" defaultValue="16" disabled={busy}/></label>
+              <button disabled={busy}>识别课表</button>
+            </form>
+            {scheduleImport && <form onSubmit={e=>{
+              e.preventDefault();
+              void run(async()=>{
+                const result=await api<{added:number;skipped:number}>("/schedule/import","POST",scheduleImport);
+                setScheduleImport(undefined);
+                const [tasks,blocks]=await Promise.all(
+                  [api<DayTask[]>("/day/"+day),api<FixedBlock[]>("/day/"+day+"/fixed")]);
+                setSchedule(tasks);
+                setFixed(blocks);
+                setNotice("课表已导入："+result.added+" 个固定时段"
+                  +(result.skipped?"，"+result.skipped+" 个因已过期或时间冲突跳过。":"。"));
+              });
+            }}>
+              {scheduleImport.items.map((item,index)=><div className="planRow" key={index}>
+                <span>周{"一二三四五六日"[item.weekday-1]} · {time(item.start)}–{time(item.end)} · {item.title}</span>
+              </div>)}
+              <button className="primary" disabled={busy}>导入为固定时段</button>
+              <button type="button" disabled={busy} onClick={()=>setScheduleImport(undefined)}>取消</button>
+            </form>}
+          </details>
           {fixed.map(block=><div className="fixedItem" key={block.id}>
             <span>{time(block.starts)}–{time(block.ends)} · {block.title}</span>
             <button disabled={busy} onClick={()=>{
@@ -1193,8 +1276,10 @@ function Workbench() {
         <div className="dayGrid"><div className="timeline">
           {quarterHours.map(minutes=>{
             const block=fixed.find(item=>item.starts<=minutes && item.ends>minutes);
-            const accepts=minutes<=1410 && !fixed.some(item=>minutes<item.ends && minutes+30>item.starts);
-            return <div className={"slot"+(block?" protectedSlot":"")} key={minutes} onDragOver={event=>{if(!busy && accepts)event.preventDefault();}}
+            const occupied=schedule.some(t=>t.minutes!=null && t.minutes<minutes+30 && (t.slot_ends??t.minutes+30)>minutes);
+            const continued=schedule.some(t=>t.minutes!=null && t.slot_ends!=null && t.minutes<minutes && t.slot_ends>minutes);
+            const accepts=minutes<=1410 && !fixed.some(item=>minutes<item.ends && minutes+30>item.starts) && !occupied;
+            return <div className={"slot"+(block?" protectedSlot":"")+(continued?" continued":"")} key={minutes} onDragOver={event=>{if(!busy && accepts)event.preventDefault();}}
             onDrop={event=>{
               event.preventDefault();
               const key=event.dataTransfer.getData("text/plain");
@@ -1206,6 +1291,7 @@ function Workbench() {
             {schedule.filter(t=>t.minutes===minutes).map(t=><div className="dayCard" key={t.project_id+":"+t.id} draggable={!busy}
               onDragStart={e=>e.dataTransfer.setData("text/plain",t.project_id+":"+t.id)}>
               <div className="slotTitle"><strong>{t.title}</strong>
+                {t.slot_ends!=null && t.slot_ends>t.minutes!+30 && <small>至 {time(t.slot_ends)}</small>}
                 <button disabled={busy} onClick={()=>void run(async()=>{
                   setSchedule(await api<DayTask[]>("/projects/"+t.project_id+"/tasks/"+t.id+"/slot/"+day,"DELETE"));
                   setNotice("已移回当天待排区。");
@@ -1217,6 +1303,27 @@ function Workbench() {
           </div>;})}
         </div><div className="queue"><h3>待安排时段</h3>
           <p className="muted">将任务拖到左侧，或直接选择时间。</p>
+          {!!waiting.length && <button disabled={busy} onClick={()=>void run(async()=>{
+            const result=await api<{items:AiArrangePreview[]}>("/day/"+day+"/ai-arrange","POST");
+            setAiPlan(result.items);
+            setNotice("请核对 AI 建议的安排后应用。");
+          })}>AI 安排本日</button>}
+          {aiPlan && !!aiPlan.length && <details open>
+            <summary>AI 建议安排 · {aiPlan.length} 项</summary>
+            <ul className="revisionResult">{aiPlan.map((item,index)=><li key={index}>
+              <span>{item.title} · {time(item.start)}–{time(item.end)}</span>
+              <small>{item.projectTitle}</small>
+            </li>)}</ul>
+            <div className="actions">
+              <button className="primary" disabled={busy} onClick={()=>void run(async()=>{
+                setSchedule(await api<DayTask[]>("/day/"+day+"/ai-arrange/confirm","POST",
+                  {items:aiPlan.map(({projectId,taskId,start,end})=>({projectId,taskId,start,end}))}));
+                setAiPlan(undefined);
+                setNotice("已按 AI 建议写入当日时间表。");
+              })}>应用安排</button>
+              <button disabled={busy} onClick={()=>setAiPlan(undefined)}>放弃</button>
+            </div>
+          </details>}
           {!waiting.length && <p className="muted">当前没有待排任务。</p>}
           {categories.map(category=>{
             const group = waiting.filter(task=>task.category===category);

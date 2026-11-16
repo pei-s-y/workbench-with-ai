@@ -35,6 +35,16 @@ if ($provider -ne '2') {
 }
 $key = Read-Host 'API Key (hidden)' -AsSecureString
 if ($key.Length -eq 0) { throw 'API Key cannot be empty.' }
+$visionModel = ([string](Read-Host 'Vision model for images, e.g. Qwen-vlm [optional]')).Trim()
+$visionProtected = $null
+if ($visionModel) {
+    $visionKey = Read-Host 'Vision model API Key [press Enter to reuse the key above]' -AsSecureString
+    $visionProtected = if ($visionKey.Length -eq 0) {
+        ConvertFrom-SecureString -SecureString $key
+    } else {
+        ConvertFrom-SecureString -SecureString $visionKey
+    }
+}
 
 $local = Join-Path $PSScriptRoot '.local'
 New-Item -ItemType Directory -Force -Path $local | Out-Null
@@ -42,7 +52,9 @@ $config = @{
     baseUrl = $base.TrimEnd('/')
     model = $model
     searchModel = $searchModel
+    visionModel = $visionModel
     protectedKey = ConvertFrom-SecureString -SecureString $key
+    protectedVisionKey = $visionProtected
 } | ConvertTo-Json -Compress
 [IO.File]::WriteAllText((Join-Path $local 'ai-config.json'), $config)
 Write-Host 'Configuration saved for this Windows user. Close the old workbench and double-click run.bat.'
