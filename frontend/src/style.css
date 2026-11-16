@@ -147,10 +147,12 @@ summary{cursor:pointer}.material{white-space:pre-wrap;margin-top:8px}
 .calendarDate{grid-row:1;justify-self:start;margin:4px 0 0 5px;border:0;padding:3px 7px}
 .calendarDate.outside{color:#96887b}
 .calendarDate.today{background:#805333;color:white}
+.calendarDate .calendarFixed{display:block;font-size:10px;color:inherit;line-height:1.2}
 .calendarBar{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left;font-size:12px;margin:0 3px;padding:3px 7px;background:#805333;color:white;border-color:transparent;border-radius:6px}
 .calendarBar:hover:not(:disabled){background:#684528}
 .calendarBar.subtask{background:#efe1d0;color:#55371f}
 .calendarBar.subtask:hover:not(:disabled){background:#f3e9df}
+.calendarMore{grid-column:1 / -1;justify-self:start;margin:2px 5px 0;padding:3px 7px;font-size:12px}
 .riskRow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--rule)}
 .urgent{color:#9a392e;font-weight:700}
 @media(max-width:800px){.shell{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)} aside{padding:12px;max-height:45vh;border-right:0;border-bottom:1px solid var(--rule)}.brand{padding-bottom:10px}nav{display:flex;flex-wrap:wrap}main{padding:20px 12px}.two,.dayGrid{grid-template-columns:1fr}}

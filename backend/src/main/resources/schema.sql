@@ -67,7 +67,8 @@ CREATE INDEX IF NOT EXISTS task_by_parent ON task(project_id,parent_id);
 CREATE TABLE IF NOT EXISTS inbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   title TEXT NOT NULL,
-  body TEXT NOT NULL
+  body TEXT NOT NULL,
+  kind TEXT
 );
 CREATE TABLE IF NOT EXISTS feishu_source (
   project_id INTEGER NOT NULL REFERENCES project(id),

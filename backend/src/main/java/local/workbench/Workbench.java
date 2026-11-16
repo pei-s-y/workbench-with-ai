@@ -26,6 +26,8 @@ public class Workbench {
     public record NoticeSource(String url,String notice) {}
     public record CompetitionNotice(String title, String url, String notice,List<NoticeSource> additionalSources,String category) {}
     public record Material(String title, String body) {}
+    public record InboxInput(String title, String body, String kind) {}
+    public record InboxSchedule(String startDay, int start, int end, List<Long> itemIds) {}
     public record Task(String id, String parentId, String title, String starts, String ends,
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         String deadline) {}
@@ -53,7 +55,8 @@ public class Workbench {
     public record ArrangeRequest(List<ArrangeItem> items) {}
     public record DayArrangeItem(long projectId, String taskId, int start, int end) {}
     public record DayArrangeConfirm(List<DayArrangeItem> items) {}
-    public record ScheduleItem(String title, int weekday, int start, int end) {}
+    public record ScheduleItem(String title, int weekday, Integer start, Integer end,
+        Integer firstPeriod,Integer lastPeriod,Integer firstWeek,Integer lastWeek) {}
     public record ScheduleImport(String startDay, int weeks, List<ScheduleItem> items) {}
     public record SearchRequest(String query,String category) {}
     private record ProtectedTime(String day, int starts, int ends) {}
@@ -83,6 +86,10 @@ public class Workbench {
         if (db.queryForList("PRAGMA table_info(day_slot)").stream()
                 .noneMatch(column -> "ends".equalsIgnoreCase(String.valueOf(column.get("name"))))) {
             db.execute("ALTER TABLE day_slot ADD COLUMN ends INTEGER");
+        }
+        if (db.queryForList("PRAGMA table_info(inbox)").stream()
+                .noneMatch(column -> "kind".equalsIgnoreCase(String.valueOf(column.get("name"))))) {
+            db.execute("ALTER TABLE inbox ADD COLUMN kind TEXT");
         }
     }
 
@@ -627,13 +634,83 @@ public class Workbench {
 
     @GetMapping("/inbox")
     public Object inbox() {
-        return db.queryForList("SELECT * FROM inbox ORDER BY id DESC");
+        var items = db.queryForList("SELECT * FROM inbox ORDER BY id");
+        for (var item : items) {
+            if (item.get("kind")==null) item.put("kind", inboxKind((String)item.get("title"),(String)item.get("body")));
+        }
+        return items;
     }
 
     @PostMapping("/inbox")
-    public Object addToInbox(@RequestBody Material input) {
-        db.update("INSERT INTO inbox(title,body) VALUES(?,?)", required(input.title()), required(input.body()));
+    public Object addToInbox(@RequestBody InboxInput input) {
+        String title=required(input.title()), body=blank(input.body())?title:input.body().strip();
+        db.update("INSERT INTO inbox(title,body,kind) VALUES(?,?,?)",title,body,
+            blank(input.kind())?inboxKind(title,body):checkedInboxKind(input.kind()));
         return inbox();
+    }
+
+    @PutMapping("/inbox/{itemId}/kind")
+    public Object changeInboxKind(@PathVariable long itemId, @RequestBody InboxInput input) {
+        if (db.update("UPDATE inbox SET kind=? WHERE id=?",checkedInboxKind(input.kind()),itemId)!=1)
+            throw bad("这条收集记录已处理，请刷新列表。");
+        return inbox();
+    }
+
+    private String checkedInboxKind(String kind) {
+        if (!"idea".equals(kind) && !"reply".equals(kind) && !"task".equals(kind) && !"material".equals(kind))
+            throw bad("请选择收集类别。");
+        return kind;
+    }
+
+    private String inboxKind(String title,String body) {
+        String text=title+"\n"+body;
+        if (text.matches("(?s).*(回复|回.{0,8}(消息|微信|邮件)|回信|回个电话|回电话).*")) return "reply";
+        if (text.matches("(?s).*(灵感|点子|想到|脑洞|想法).*")) return "idea";
+        if (text.matches("(?s).*(待办|记得|别忘|忘了|提醒|需要|提交|跟进).*")) return "task";
+        return "material";
+    }
+
+    @PostMapping("/inbox/schedule/{projectId}")
+    @Transactional
+    public Object scheduleInbox(@PathVariable long projectId,@RequestBody InboxSchedule input) {
+        LocalDate deadline=date((String)find(projectId).get("deadline"));
+        LocalDate first=date(input.startDay());
+        if (first.isAfter(deadline)) throw bad("开始日期超过了当前项目的截止日期。");
+        if (input.start()<450 || input.start()>1425 || input.end()>1440 || input.end()<input.start()+15
+                || input.start()%15!=0 || input.end()%15!=0) throw bad("请选择 07:30 后、至少 15 分钟的缓冲时段。");
+        if (input.itemIds()==null || input.itemIds().isEmpty() || input.itemIds().stream().anyMatch(java.util.Objects::isNull))
+            throw bad("请勾选要安排的事项。");
+        var assigned=new java.util.ArrayList<Map<String,Object>>();
+        var day=first;
+        var last=first.plusDays(13).isBefore(deadline)?first.plusDays(13):deadline;
+        for (long itemId : new java.util.LinkedHashSet<>(input.itemIds())) {
+            var rows=db.queryForList("SELECT * FROM inbox WHERE id=?",itemId);
+            if (rows.isEmpty()) throw bad("有收集记录已处理，请刷新列表。");
+            var item=rows.getFirst();
+            String title=(String)item.get("title"), body=(String)item.get("body");
+            String kind=(String)item.get("kind");
+            if ("material".equals(kind==null?inboxKind(title,body):kind)) throw bad("资料可归档。要排时间，请先改成可执行类别。");
+            boolean placed=false;
+            while (!day.isAfter(last) && !placed) {
+                String dayText=day.toString();
+                day=day.plusDays(1);
+                if (!db.queryForList("SELECT 1 FROM task WHERE id LIKE 'assistant-inbox-%-0' AND starts=?",dayText).isEmpty())
+                    continue;
+                for (int start=input.start();start+15<=input.end();start+=15) {
+                    if (slotConflict(dayText,start,start+15)) continue;
+                    String group="assistant-inbox-"+itemId;
+                    insertPlan(projectId,group,"临时收集",List.of(new PlanItem(title,dayText,start,start+15,null,null)));
+                    db.update("INSERT INTO material(project_id,title,body) VALUES(?,?,?)",projectId,title,body);
+                    db.update("DELETE FROM inbox WHERE id=?",itemId);
+                    recordOperation(projectId,"临时收集安排","今日时间表",dayText,
+                        "%02d:%02d · %s".formatted(start/60,start%60,title));
+                    assigned.add(Map.of("title",title,"day",dayText,"start",start));
+                    placed=true;
+                    break;
+                }
+            }
+        }
+        return Map.of("items",inbox(),"assigned",assigned);
     }
 
     @PostMapping("/inbox/{itemId}/archive/{projectId}")
@@ -1398,9 +1475,12 @@ public class Workbench {
         if (attachment.image() == null) throw bad("请上传 PNG 或 JPEG 的课表截图。");
         var response = askModel("""
             识别图片中的课程表或作息表。只返回 {"items":[
-            {"title":"课程或活动名","weekday":1,"start":480,"end":580}]}。
-            weekday 用 1–7 表示周一到周日。start 和 end 是从 0 点起算的分钟数、15 分钟刻度、450–1440 之间。
-            严格按图中文字和时间识别，不要编造。识别不到任何课程时返回空数组。
+            {"title":"课程名","weekday":1,"start":null,"end":null,"firstPeriod":3,"lastPeriod":4,"firstWeek":4,"lastWeek":18}]}。
+            weekday 用 1–7 表示周一至周日。合并格覆盖的节次写在 firstPeriod 和 lastPeriod。
+            “第4-18周”填 firstWeek=4 和 lastWeek=18，只有一周时两项填相同周次，未写周次时两项填 null。
+            仅当图片明确给出对应的钟表时刻时才填 start/end，使用自午夜起算的分钟数。
+            图片只有节次时 start/end 都填 null，不要推算时刻。每个课程格单独输出，避免合并同名不同星期的课程。
+            识别不到任何课程时返回空数组。
             """, Map.of("fileName", attachment.name()), attachment.image());
         var items = new java.util.ArrayList<Map<String,Object>>();
         for (JsonNode node : response.path("items")) {
@@ -1409,9 +1489,16 @@ public class Workbench {
             int weekday = node.path("weekday").asInt(0);
             int start = node.path("start").asInt(-1);
             int end = node.path("end").asInt(-1);
-            if (weekday < 1 || weekday > 7 || start < 450 || end > 1440 || start >= end
-                || start % 15 != 0 || end % 15 != 0) throw bad("识别出的时间不合法，请核对图片后重试。");
-            items.add(Map.of("title",title,"weekday",weekday,"start",start,"end",end));
+            if (weekday < 1 || weekday > 7) throw bad("识别出的星期不合法，请核对图片后重试。");
+            var item=new HashMap<String,Object>(Map.of("title",title,"weekday",weekday));
+            if(start>=450 && end<=1440 && start<end) {
+                item.put("start",start);item.put("end",end);
+            }
+            for(String field:List.of("firstPeriod","lastPeriod","firstWeek","lastWeek")) {
+                int value=node.path(field).asInt(0);
+                if(value>=1 && value<=30)item.put(field,value);
+            }
+            items.add(item);
         }
         if (items.isEmpty()) throw bad("没有从图片中识别出课程，请确认图片清晰完整。");
         return Map.of("items", items, "startDay", first.toString(), "weeks", weeks);
@@ -1430,9 +1517,12 @@ public class Workbench {
         int added = 0, skipped = 0;
         for (ScheduleItem item : input.items()) {
             if (item == null || blank(item.title()) || item.title().length() > 200 || item.weekday() < 1 || item.weekday() > 7
-                || item.start() < 450 || item.end() > 1440 || item.start() >= item.end()
-                || item.start() % 15 != 0 || item.end() % 15 != 0) throw bad("课程条目不合法，请重新识别。");
-            for (int week = 0; week < input.weeks(); week++) {
+                || item.start()==null || item.end()==null || item.start() < 450 || item.end() > 1440 || item.start() >= item.end())
+                throw bad("请核对课程星期和时段。固定时段应在 07:30–24:00 之间。");
+            int from=item.firstWeek()==null?1:item.firstWeek(), to=item.lastWeek()==null?input.weeks():item.lastWeek();
+            if((item.firstWeek()==null)!=(item.lastWeek()==null) || from<1 || from>to || to>input.weeks())
+                throw bad("请同时核对起始周和结束周，且都在学期总周数之内。");
+            for (int week = from-1; week < to; week++) {
                 LocalDate day = first.plusWeeks(week).plusDays(item.weekday() - 1);
                 if (day.toString().compareTo(today) < 0 || slotConflict(day.toString(), item.start(), item.end())) {
                     skipped++;
@@ -1502,6 +1592,15 @@ public class Workbench {
             """, first.plusMonths(1).toString(), first.toString());
     }
 
+    @GetMapping("/month/{month}/fixed")
+    public Object monthlyFixedCounts(@PathVariable String month) {
+        LocalDate first=date(month+"-01");
+        return db.queryForList("""
+            SELECT day,COUNT(*) AS blocks FROM fixed_block
+            WHERE day>=? AND day<? GROUP BY day ORDER BY day
+            """,first.toString(),first.plusMonths(1).toString());
+    }
+
     @PutMapping("/projects/{id}/tasks/{taskId}/slot")
     @Transactional
     public Object slot(@PathVariable long id, @PathVariable String taskId, @RequestBody Slot slot) {
@@ -1553,7 +1652,9 @@ public class Workbench {
                 || item.start() % 15 != 0 || item.end() % 15 != 0) {
                 throw bad("时间需为 07:30–24:00 之间的 15 分钟刻度。");
             }
-            if (!slotConflict(item.day(), item.start(), item.end())) accepted.add(item);
+            if (!slotConflict(item.day(), item.start(), item.end()) &&
+                accepted.stream().noneMatch(prior->prior.day().equals(item.day()) &&
+                    item.start()<prior.end() && item.end()>prior.start())) accepted.add(item);
         }
         if (accepted.isEmpty()) throw bad("这些时段都与已有安排冲突，未添加任何任务。");
         String group = "arrange-" + UUID.randomUUID();
@@ -1721,6 +1822,7 @@ public class Workbench {
                 SELECT t.project_id,t.id,?,?,? FROM task t
                 WHERE t.project_id=? AND t.id=? AND t.parent_id IS NOT NULL AND t.starts<=? AND t.ends>=?
                     AND NOT EXISTS (SELECT 1 FROM task child WHERE child.project_id=t.project_id AND child.parent_id=t.id)
+                    AND NOT EXISTS (SELECT 1 FROM task_progress p WHERE p.project_id=t.project_id AND p.task_id=t.id AND p.status='done')
                     AND NOT EXISTS (SELECT 1 FROM day_slot s WHERE s.project_id=t.project_id AND s.task_id=t.id AND s.day=?)
                     AND NOT EXISTS (SELECT 1 FROM automatic_slot a WHERE a.project_id=t.project_id AND a.task_id=t.id AND a.day=?)
                 """, date, item.start(), item.end(), item.projectId(), item.taskId(), date, date, date, date) == 1) {
