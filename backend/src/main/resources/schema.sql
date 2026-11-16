@@ -113,3 +113,49 @@ CREATE TABLE IF NOT EXISTS knowledge_turn (
   answer TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS knowledge_turn_project ON knowledge_turn(project_id,id);
+CREATE TABLE IF NOT EXISTS project_file (
+  id TEXT PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  material_id INTEGER REFERENCES material(id) ON DELETE SET NULL
+);
+CREATE TABLE IF NOT EXISTS knowledge_turn_trace (
+  turn_id INTEGER PRIMARY KEY REFERENCES knowledge_turn(id) ON DELETE CASCADE,
+  action TEXT NOT NULL,
+  sources TEXT NOT NULL,
+  preview TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS project_rule (
+  project_id INTEGER PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+  body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS project_goal (
+  project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  PRIMARY KEY(project_id,body)
+);
+CREATE TABLE IF NOT EXISTS operation_receipt (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  label TEXT NOT NULL,
+  target TEXT NOT NULL,
+  day TEXT,
+  body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS operation_receipt_project ON operation_receipt(project_id,id);
+CREATE TABLE IF NOT EXISTS material_archive (
+  material_id INTEGER PRIMARY KEY REFERENCES material(id) ON DELETE CASCADE,
+  topic TEXT NOT NULL,
+  kind TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS task_time_log (
+  project_id INTEGER NOT NULL,
+  task_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  minutes INTEGER NOT NULL CHECK(minutes BETWEEN 1 AND 1440),
+  PRIMARY KEY(project_id,task_id,day),
+  FOREIGN KEY(project_id,task_id) REFERENCES task(project_id,id) ON DELETE CASCADE
+);
