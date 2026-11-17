@@ -156,6 +156,13 @@ CREATE TABLE IF NOT EXISTS material_archive (
   topic TEXT NOT NULL,
   kind TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS execution_archive (
+  project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  day TEXT NOT NULL,
+  material_id INTEGER NOT NULL REFERENCES material(id) ON DELETE CASCADE,
+  PRIMARY KEY(project_id,day),
+  UNIQUE(material_id)
+);
 CREATE TABLE IF NOT EXISTS task_time_log (
   project_id INTEGER NOT NULL,
   task_id TEXT NOT NULL,
@@ -164,4 +171,41 @@ CREATE TABLE IF NOT EXISTS task_time_log (
   minutes INTEGER NOT NULL CHECK(minutes BETWEEN 1 AND 1440),
   PRIMARY KEY(project_id,task_id,day),
   FOREIGN KEY(project_id,task_id) REFERENCES task(project_id,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS capability_profile (
+  project_id INTEGER PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+  body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS day_buffer (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  day TEXT NOT NULL,
+  title TEXT NOT NULL,
+  task_id TEXT,
+  minutes INTEGER NOT NULL,
+  important INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL DEFAULT 'waiting',
+  discarded_at TEXT,
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS interruption (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  day TEXT NOT NULL,
+  title TEXT NOT NULL,
+  task_id TEXT,
+  scene TEXT NOT NULL,
+  started INTEGER NOT NULL,
+  remaining_seconds INTEGER NOT NULL,
+  checkpoint TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'active',
+  resolution TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_unfinished_interruption_per_day
+  ON interruption(day) WHERE state IN ('active','resuming');
+DROP INDEX IF EXISTS one_active_interruption;
+CREATE TABLE IF NOT EXISTS buffer_window (
+  day TEXT PRIMARY KEY,
+  starts INTEGER NOT NULL,
+  ends INTEGER NOT NULL
 );

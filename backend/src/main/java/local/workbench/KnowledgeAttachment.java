@@ -19,9 +19,17 @@ record KnowledgeAttachment(String name, String text, String image) {
         if (file.getSize() > 4 * 1024 * 1024) throw invalid("附件不能超过 4 MB。");
         String original = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().replace('\\','/');
         String name = original.substring(original.lastIndexOf('/')+1);
+        try {
+            return read(name,file.getBytes());
+        } catch(IOException ex) {
+            throw invalid("无法读取此附件，请检查文件是否损坏或加密。");
+        }
+    }
+
+    static KnowledgeAttachment read(String name,byte[] bytes) {
+        if(bytes.length>4*1024*1024)throw invalid("附件不能超过 4 MB。");
         String extension = name.substring(name.lastIndexOf('.')+1).toLowerCase(Locale.ROOT);
         try {
-            byte[] bytes=file.getBytes();
             if ("png".equals(extension) || "jpg".equals(extension) || "jpeg".equals(extension)) {
                 boolean png=bytes.length>8 && bytes[0]==(byte)0x89 && bytes[1]=='P' && bytes[2]=='N' && bytes[3]=='G';
                 boolean jpeg=bytes.length>3 && bytes[0]==(byte)0xff && bytes[1]==(byte)0xd8 && bytes[2]==(byte)0xff;

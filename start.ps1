@@ -30,6 +30,15 @@ try {
     if (!(Test-Path $java) -or !(Test-Path $jar) -or !(Test-Path 'frontend/dist/index.html')) {
         throw 'Local build missing. Run the installation BAT first.'
     }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($jar)
+    try {
+        if (!$archive.GetEntry('BOOT-INF/classes/local/workbench/Interruptions.class')) {
+            throw 'The backend build is out of date. Close the running workbench, run setup.bat, then run run.bat.'
+        }
+    } finally {
+        $archive.Dispose()
+    }
     $feishuConfig = Join-Path $PSScriptRoot '.local\feishu-config.json'
     if (!$priorFeishuId -and !$priorFeishuSecret -and (Test-Path -LiteralPath $feishuConfig)) {
         try {
@@ -82,7 +91,8 @@ try {
             $url = 'http://127.0.0.1:8080'
             for ($attempt = 0; $attempt -lt 60; $attempt++) {
                 try {
-                    $result = Invoke-WebRequest -Uri "$url/api/projects" -UseBasicParsing -TimeoutSec 1
+                    $day = Get-Date -Format 'yyyy-MM-dd'
+                    $result = Invoke-WebRequest -Uri "$url/api/interruptions/$day" -UseBasicParsing -TimeoutSec 1
                     if ($result.StatusCode -eq 200) {
                         Start-Process $url
                         break
