@@ -155,4 +155,20 @@ summary{cursor:pointer}.material{white-space:pre-wrap;margin-top:8px}
 .calendarMore{grid-column:1 / -1;justify-self:start;margin:2px 5px 0;padding:3px 7px;font-size:12px}
 .riskRow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--rule)}
 .urgent{color:#9a392e;font-weight:700}
+.modeTabs{display:flex;gap:7px;flex-wrap:wrap}
+.modeTabs button.active{background:#eedfcd;color:#674226;font-weight:700;border-color:#bb9978}
+.pomodoroCard{display:grid;gap:14px;justify-items:center;text-align:center}
+.pomodoroRing{position:relative;width:min(100%,340px)}
+.pomodoroRing svg{width:100%;display:block;transform:rotate(-90deg)}
+.ringTrack,.ringFill{fill:none;stroke-width:13;stroke-linecap:round}
+.ringTrack{stroke:var(--rule)}
+.ringFill{stroke:#a2542f;transition:stroke-dashoffset .3s linear}
+.pomodoroRing[data-mode="short"] .ringFill,.pomodoroRing[data-mode="long"] .ringFill{stroke:#6f8060}
+.ringCenter{position:absolute;inset:0;display:grid;place-content:center;gap:4px}
+.ringTime{font-size:52px;font-weight:700;font-variant-numeric:tabular-nums}
+.pomodoroActions{justify-content:center}
+.pomodoroCard>p{justify-self:stretch}
+.pomodoroLog{display:grid;gap:9px;justify-items:start;margin:0;width:100%}
+.pomodoroLog p{margin:0}
+.pomodoroSettings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 @media(max-width:800px){.shell{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)} aside{padding:12px;max-height:45vh;border-right:0;border-bottom:1px solid var(--rule)}.brand{padding-bottom:10px}nav{display:flex;flex-wrap:wrap}main{padding:20px 12px}.two,.dayGrid{grid-template-columns:1fr}}

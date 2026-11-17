@@ -136,6 +136,11 @@ CREATE TABLE IF NOT EXISTS project_goal (
   body TEXT NOT NULL,
   PRIMARY KEY(project_id,body)
 );
+CREATE TABLE IF NOT EXISTS project_habit (
+  project_id INTEGER PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS operation_receipt (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,

@@ -1,4 +1,4 @@
-import {useEffect, useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import "./style.css";
 
@@ -24,7 +24,7 @@ const estimateText=(item:AiArrangePreview)=>item.estimatedMinutes==null?
 type ScheduleItem={title:string;weekday:number;start?:number;end?:number;
   firstPeriod?:number;lastPeriod?:number;firstWeek?:number;lastWeek?:number};
 type MonthTask = Pick<DayTask, "project_id" | "id" | "title" | "category" | "project_title"> & {starts: string; ends: string; parent_id: string | null};
-type Page = "临时收集" | "知识库" | "AI 助理" | "AI 拆解" | "待分配池" | "项目排期" | "月总览" | "今日时间表" | "项目风险" | "复盘";
+type Page = "临时收集" | "知识库" | "AI 助理" | "AI 拆解" | "待分配池" | "项目排期" | "月总览" | "今日时间表" | "番茄钟" | "项目风险" | "复盘";
 type PlanItem = {title: string; day: string | null;start?:number;end?:number;sourceId?:number;evidence?:string};
 type SearchResult = {summary:string; engine?:string; sources:{title:string;url:string;snippet?:string}[]};
 type RulePreview = {summary:string;deadline?:string;deadlineEvidence?:string};
@@ -83,6 +83,50 @@ function PersonalRules({projectId,busy,run}: {
   </details>;
 }
 
+function HabitMemory({projectId,busy,run,notify,saved}: {
+  projectId:number;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>;
+  notify:(message:string)=>void;saved:(detail:Detail)=>void;
+}) {
+  const [habits,setHabits]=useState<string|undefined>();
+  const [draft,setDraft]=useState("");
+  const [error,setError]=useState("");
+  const path="/projects/"+projectId;
+  useEffect(()=>{
+    let active=true;
+    api<{confirmedHabits:string}>(path+"/memory").then(result=>{if(active)setHabits(result.confirmedHabits);})
+      .catch(issue=>{if(active)setError(issue.message);});
+    return()=>{active=false;};
+  },[path]);
+  return <details>
+    <summary>习惯记忆{habits===undefined?"":" · "+(habits?"已生成":"未生成")}</summary>
+    {error && <p className="alert" role="alert">{error}</p>}
+    {habits!==undefined && !!habits && <details><summary>当前已确认的习惯</summary>
+      <pre className="material">{habits}</pre>
+    </details>}
+    {draft ? <form onSubmit={event=>{
+      event.preventDefault();
+      void run(async()=>{
+        saved(await api<Detail>(path+"/memory/habits","PUT",{body:draft}));
+        setHabits(draft); setDraft("");
+        notify("习惯记忆已确认，写入项目记忆并保存为「项目习惯记忆.md」。");
+      });
+    }}>
+      <label>习惯建议草稿（可编辑后确认）
+        <textarea rows={10} maxLength={24000} value={draft} disabled={busy}
+          onChange={event=>setDraft(event.target.value)}/></label>
+      <div className="actions">
+        <button disabled={busy}>确认保存</button>
+        <button type="button" disabled={busy} onClick={()=>setDraft("")}>放弃</button>
+      </div>
+      <p className="muted">确认后写入项目记忆（问答、拆解、排程、复盘都会参考），并保存为项目文件「项目习惯记忆.md」。</p>
+    </form> : <div className="actions">
+      <button disabled={busy} onClick={()=>void run(async()=>{
+        setDraft((await api<{summary:string}>(path+"/memory/habits/preview","POST")).summary);
+      })}>{habits?"从历史再次提炼建议":"AI 从历史提炼习惯建议"}</button>
+    </div>}
+  </details>;
+}
+
 function KnowledgeChat({detail,busy,run,saved,notify,dirty,openDraft}: {
   detail:Detail; busy:boolean; run:(action:()=>Promise<void>)=>Promise<void>;
   saved:(detail:Detail)=>void; notify:(message:string)=>void;
@@ -119,6 +163,7 @@ function KnowledgeChat({detail,busy,run,saved,notify,dirty,openDraft}: {
       </details>)}
     </details>
     <PersonalRules projectId={detail.project.id} busy={busy} run={run}/>
+    <HabitMemory projectId={detail.project.id} busy={busy} run={run} notify={notify} saved={saved}/>
     <details>
       <summary>项目记忆 · {detail.materials.filter(item=>!item.stale).length} 份资料 · {detail.progress.filter(item=>item.status==="done").length} 项已完成</summary>
       <p className="material">{detail.workflow.find(note=>note.step==="goal" && !note.stale)?.body ?? "还没有已确认的项目目标。"}</p>
@@ -320,7 +365,7 @@ const workflowSteps: {key:WorkflowStep;title:string}[] = [
 ];
 const workspaceNav: {title:string; pages:Page[]}[] = [
   {title:"项目与资料",pages:["临时收集","知识库","AI 助理","AI 拆解"]},
-  {title:"任务看板",pages:["今日时间表","月总览","项目排期","待分配池"]},
+  {title:"任务看板",pages:["今日时间表","番茄钟","月总览","项目排期","待分配池"]},
   {title:"检查进度",pages:["项目风险","复盘"]}
 ];
 const projectCategories=["课程","竞赛","考研","副业","学校作业"];
@@ -340,7 +385,7 @@ function NewProject({busy,dirty,run,onCreated}: {
   const [preview,setPreview]=useState<RulePreview>();
   const competition=category==="竞赛";
   const query=keywords.trim() || title.trim();
-  const reviewRequired=competition || Boolean(url.trim());
+  const reviewRequired=Boolean(url.trim());
   function resetNotice(nextUrl:string) {
     setUrl(nextUrl);
     setPreview(undefined);
@@ -393,7 +438,7 @@ function NewProject({busy,dirty,run,onCreated}: {
                 href={"https://www.baidu.com/s?wd="+encodeURIComponent(query+" 官网 官方通知")}>在百度打开</a>}
             </div>
           </div>
-          <label>官网公告链接<input type="url" required={competition} value={url} placeholder="粘贴官网公告，或从候选里选择"
+          <label>官网公告链接（可选）<input type="url" value={url} placeholder="粘贴官网公告，或从候选里选择；留空则直接自填截止日"
             onChange={event=>{resetNotice(event.target.value);setNotice("");
               setAdditionalSources(current=>current.filter(source=>source.url!==event.target.value));}}/></label>
           {search && <details open><summary>官网候选 · {search.sources.length} 条</summary>
@@ -442,7 +487,8 @@ function NewProject({busy,dirty,run,onCreated}: {
         <label>{competition?"作品提交截止日":"截止日期"}<input name="deadline" type="date" required value={deadline} onChange={event=>{
           setDeadline(event.target.value);setConfirmed(false);
         }}/></label>
-        {reviewRequired && <label className="check"><input type="checkbox" required checked={confirmed} disabled={!url || !deadline}
+        {competition && !url.trim() && <p className="muted">没有官网链接也可以直接自填截止日创建。之后想核对时，可在项目页补充官网公告链接。</p>}
+        {reviewRequired && <label className="check"><input type="checkbox" required checked={confirmed} disabled={!deadline}
           onChange={event=>setConfirmed(event.target.checked)}/>我已核对官网公告和{competition?"作品提交截止日":"截止日期"}</label>}
         <button className="primary" disabled={busy || dirty || reviewRequired && !confirmed || additionalSources.length>0 && !url.trim()}>创建项目</button>
       </fieldset>
@@ -499,6 +545,7 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
   const [source,setSource]=useState("");
   const [example,setExample]=useState("");
   const [query,setQuery]=useState(detail.project.title);
+  const [track,setTrack]=useState("");
   const [search,setSearch]=useState<SearchResult>();
   const docs=detail.materials.filter(item=>!item.workflow_step);
   const base="/projects/"+detail.project.id+"/workflow/"+step;
@@ -533,10 +580,19 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
   }
   return <div className="workflowContent">
     {step==="rules" && <p className="muted">选已保存的官网公告或比赛要求，提取期限、评分标准和提交方式。</p>}
-    {step==="goal" && <p className="muted">填写参赛赛道、预期目标与当前水平。确认后会作为任务拆解的默认目标。</p>}
+    {step==="goal" && <p className="muted">填写参赛赛道、预期目标与当前水平，确认后会作为任务拆解的默认目标。也可以只填赛道，让 AI 生成草稿再改。</p>}
     {step==="gap" && <p className="muted">选择当前作品，按需选择已归档的对标资料，再主动运行差距分析。</p>}
     {note?.stale===1 && <p className="notice">规则或目标已更新，旧差距结论仅保留在知识库。请重新分析并确认。</p>}
     {goalMissing && <p className="notice">先确认「赛道与目标」，再分析作品差距。</p>}
+    {step==="goal" && <div className="workflowSources">
+      <label>参赛赛道或方向<input value={track} maxLength={300} disabled={busy}
+        placeholder="例如：学习生活方向，面向学生场景的效率工具" onChange={e=>setTrack(e.target.value)}/></label>
+      <button disabled={busy || !track.trim()} onClick={()=>void run(async()=>{
+        const result=await api<RulePreview>(base+"/preview","POST",{track});
+        setBody(result.summary);
+        notify("已生成目标草稿，请核对修改后再确认。");
+      })}>AI 生成目标草稿</button>
+    </div>}
     {step!=="goal" && <section className="sourceSearch">
       <div className="workflowSources">
         <label>联网搜索关键词<input value={query} disabled={busy} maxLength={300} onChange={e=>setQuery(e.target.value)}/></label>
@@ -973,6 +1029,204 @@ function TimetableImport({anchor,busy,run,setNotice,onImported}: {
       <button type="button" disabled={busy} onClick={()=>setScheduleImport(undefined)}>取消</button>
     </form>}
   </details>;
+}
+
+const pomodoroModes = {focus:"专注", short:"短休息", long:"长休息"} as const;
+type PomodoroMode = keyof typeof pomodoroModes;
+const clock=(seconds:number)=>Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+const clampMinutes=(value:string,min:number,max:number,fallback:number)=>{
+  const parsed=Math.round(Number(value));
+  return Number.isFinite(parsed)?Math.min(max,Math.max(min,parsed)):fallback;
+};
+const baseTitle=document.title;
+
+function usePomodoro() {
+  const [focusMinutes,setFocusMinutes]=useState(25);
+  const [shortMinutes,setShortMinutes]=useState(5);
+  const [longMinutes,setLongMinutes]=useState(15);
+  const [mode,setMode]=useState<PomodoroMode>("focus");
+  const [running,setRunning]=useState(false);
+  const [remaining,setRemaining]=useState(25*60);
+  const [endAt,setEndAt]=useState(0);
+  const [doneToday,setDoneToday]=useState(()=>Number(localStorage.getItem("pomodoro:"+today))||0);
+  const [linkedTask,setLinkedTask]=useState<{projectId:number;taskId:string;title:string}|null>(null);
+  const [pendingLog,setPendingLog]=useState<number|null>(null);
+  const audio=useRef<AudioContext|null>(null);
+  const duration=mode==="focus"?focusMinutes:mode==="short"?shortMinutes:longMinutes;
+
+  useEffect(()=>{ if(!running)setRemaining(duration*60); },[duration]);
+
+  useEffect(()=>{
+    if(!running)return;
+    const label=pomodoroModes[mode];
+    const id=window.setInterval(()=>{
+      const left=Math.max(0,Math.round((endAt-Date.now())/1000));
+      setRemaining(left);
+      document.title=clock(left)+" · "+label+" · "+baseTitle;
+      if(left<=0){
+        window.clearInterval(id);
+        setRunning(false);
+        setEndAt(0);
+        document.title=baseTitle;
+        chime(mode!=="focus");
+        try{
+          if("Notification" in window && Notification.permission==="granted")
+            new Notification(mode==="focus"?"专注完成":"休息结束",
+              {body:mode==="focus"?"休息一下吧。":"准备下一个番茄。"});
+        }catch{}
+        if(mode==="focus"){
+          const next=doneToday+1;
+          setDoneToday(next);
+          try{localStorage.setItem("pomodoro:"+today,String(next));}catch{}
+          if(linkedTask)setPendingLog(focusMinutes);
+          setMode(next%4===0?"long":"short");
+        }else setMode("focus");
+      }
+    },250);
+    return()=>window.clearInterval(id);
+  },[running,endAt,mode,focusMinutes,doneToday,linkedTask]);
+
+  function primeAudio(){
+    try{
+      audio.current??=new AudioContext();
+      void audio.current.resume();
+    }catch{}
+  }
+  function chime(focusEnded:boolean){
+    const context=audio.current;
+    if(!context)return;
+    try{
+      const now=context.currentTime;
+      (focusEnded?[660,880,660]:[520,660]).forEach((frequency,index)=>{
+        const oscillator=context.createOscillator(),gain=context.createGain();
+        oscillator.frequency.value=frequency;
+        gain.gain.setValueAtTime(0.0001,now+index*0.3);
+        gain.gain.exponentialRampToValueAtTime(0.22,now+index*0.3+0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001,now+index*0.3+0.55);
+        oscillator.connect(gain).connect(context.destination);
+        oscillator.start(now+index*0.3);
+        oscillator.stop(now+index*0.3+0.6);
+      });
+    }catch{}
+  }
+  function toggleTimer(){
+    if(running){
+      setRunning(false);
+      setEndAt(0);
+      document.title=baseTitle;
+      return;
+    }
+    primeAudio();
+    try{ if("Notification" in window && Notification.permission==="default")void Notification.requestPermission(); }catch{}
+    const seconds=remaining>0?remaining:duration*60;
+    setRemaining(seconds);
+    setEndAt(Date.now()+seconds*1000);
+    setRunning(true);
+  }
+  function resetTimer(){
+    setRunning(false);
+    setEndAt(0);
+    document.title=baseTitle;
+    setRemaining(duration*60);
+  }
+  function skipPhase(){
+    setRunning(false);
+    setEndAt(0);
+    document.title=baseTitle;
+    setMode(mode==="focus"?"short":"focus");
+  }
+  return {focusMinutes,setFocusMinutes,shortMinutes,setShortMinutes,longMinutes,setLongMinutes,
+    mode,setMode,running,remaining,duration,doneToday,linkedTask,setLinkedTask,pendingLog,setPendingLog,
+    toggleTimer,resetTimer,skipPhase};
+}
+
+function PomodoroPage({state,busy,run,setNotice}: {
+  state:ReturnType<typeof usePomodoro>; busy:boolean;
+  run:(action:()=>Promise<void>)=>Promise<void>; setNotice:(message:string)=>void;
+}) {
+  const [tasks,setTasks]=useState<DayTask[]>([]);
+  useEffect(()=>{
+    let active=true;
+    api<DayTask[]>("/day/"+today).then(data=>{if(active)setTasks(data);}).catch(()=>{});
+    return()=>{active=false;};
+  },[]);
+  const linked=state.linkedTask;
+  const pendingLog=state.pendingLog;
+  const ring=2*Math.PI*96;
+  const progress=state.duration>0?state.remaining/(state.duration*60):1;
+  const record=()=>{
+    if(!linked||pendingLog==null)return;
+    void run(async()=>{
+      const logs=await api<{task_id:string;day:string;kind:string;minutes:number}[]>(
+        "/projects/"+linked.projectId+"/time-log");
+      const existing=logs.find(entry=>entry.task_id===linked.taskId && entry.day===today);
+      await api("/projects/"+linked.projectId+"/time-log","PUT",{
+        taskId:linked.taskId,day:today,kind:existing?.kind??"番茄钟",
+        minutes:(existing?.minutes??0)+pendingLog});
+      state.setPendingLog(null);
+      setNotice("已把 "+pendingLog+" 分钟记入「"+linked.title+"」的时间日志。");
+    });
+  };
+  return <div className="two">
+    <section className="card">
+      <h2>专注任务与时长</h2>
+      <form onSubmit={event=>event.preventDefault()}>
+        <label>绑定的任务
+          <select value={linked?linked.projectId+":"+linked.taskId:""} disabled={busy} onChange={event=>{
+            const key=event.target.value;
+            if(!key){state.setLinkedTask(null);return;}
+            const task=tasks.find(item=>item.project_id+":"+item.id===key);
+            state.setLinkedTask(task?{projectId:task.project_id,taskId:task.id,title:task.title}:null);
+          }}>
+            <option value="">不绑定，只计番茄数</option>
+            {tasks.map(task=><option key={task.project_id+":"+task.id} value={task.project_id+":"+task.id}>
+              {task.minutes!=null?time(task.minutes)+" ":""}{task.title} · {task.project_title}</option>)}
+          </select>
+        </label>
+        <p className="muted">绑定后，每完成一个专注番茄可把时长记入该任务当天的时间日志，复盘统计会用到。同一天多次记录会累加。</p>
+        <div className="pomodoroSettings">
+          <label>专注分钟<input type="number" min={5} max={120} value={state.focusMinutes} disabled={state.running||busy}
+            onChange={event=>state.setFocusMinutes(clampMinutes(event.target.value,5,120,25))}/></label>
+          <label>短休息<input type="number" min={1} max={60} value={state.shortMinutes} disabled={state.running||busy}
+            onChange={event=>state.setShortMinutes(clampMinutes(event.target.value,1,60,5))}/></label>
+          <label>长休息<input type="number" min={5} max={90} value={state.longMinutes} disabled={state.running||busy}
+            onChange={event=>state.setLongMinutes(clampMinutes(event.target.value,5,90,15))}/></label>
+        </div>
+        <p className="muted">调整时长会重置未开始的计时。番茄数按天记录在本机浏览器里。</p>
+      </form>
+    </section>
+    <section className="card pomodoroCard">
+      <div className="modeTabs">
+        {(Object.keys(pomodoroModes) as PomodoroMode[]).map(key=>
+          <button key={key} className={state.mode===key?"active":""} disabled={state.running}
+            onClick={()=>state.setMode(key)}>{pomodoroModes[key]}</button>)}
+      </div>
+      <div className="pomodoroRing" data-mode={state.mode}>
+        <svg viewBox="0 0 220 220" aria-hidden="true">
+          <circle className="ringTrack" cx="110" cy="110" r="96"/>
+          <circle className="ringFill" cx="110" cy="110" r="96" strokeDasharray={ring}
+            strokeDashoffset={ring*(1-progress)}/>
+        </svg>
+        <div className="ringCenter">
+          <strong className="ringTime">{clock(state.remaining)}</strong>
+          <small>{state.running?"进行中":state.remaining>=state.duration*60?"准备开始":"已暂停"}</small>
+        </div>
+      </div>
+      <div className="actions pomodoroActions">
+        <button className="primary" disabled={busy} onClick={state.toggleTimer}>
+          {state.running?"暂停":state.remaining>0&&state.remaining<state.duration*60?"继续":"开始"}
+        </button>
+        <button disabled={busy} onClick={state.resetTimer}>重置</button>
+        <button disabled={busy} onClick={state.skipPhase}>跳过本轮</button>
+      </div>
+      <p className="muted">今日已完成 {state.doneToday} 个番茄 · 每 4 个番茄后建议长休息。切到其他页面计时不会中断，标题栏会显示剩余时间。</p>
+      {pendingLog!=null && <div className="notice pomodoroLog">
+        <p>完成 {pendingLog} 分钟专注{linked?"：「"+linked.title+"」":""}。</p>
+        {linked && <button className="primary" disabled={busy} onClick={record}>记入时间日志</button>}
+        <button disabled={busy} onClick={()=>state.setPendingLog(null)}>跳过记录</button>
+      </div>}
+    </section>
+  </div>;
 }
 
 function MonthOverview({month, setMonth, openDay, dropOn,children}: {
@@ -1441,6 +1695,7 @@ function Workbench() {
   const ordered = taskRows(null);
   const waiting = schedule.filter(task=>task.minutes===null);
   const [monthRefresh,setMonthRefresh]=useState(0);
+  const pomodoro=usePomodoro();
   async function refreshAssigned(data:Detail) {
     setDetail(data);
     if(page==="月总览")setMonthRefresh(value=>value+1);
@@ -1476,7 +1731,7 @@ function Workbench() {
         <summary>{group.title}</summary>
         <div className="navItems">
         {group.pages.map(item => <button key={item} className={page===item?"active":""} aria-current={page===item?"page":undefined} disabled={busy} onClick={()=>setPage(item)}>
-        <span aria-hidden="true">{{"临时收集":"⊞","知识库":"▤","AI 助理":"◇","AI 拆解":"✧","待分配池":"▧","项目排期":"▥","月总览":"▦","今日时间表":"◷","项目风险":"⚑","复盘":"↺"}[item]}</span>{item}
+        <span aria-hidden="true">{{"临时收集":"⊞","知识库":"▤","AI 助理":"◇","AI 拆解":"✧","待分配池":"▧","项目排期":"▥","月总览":"▦","今日时间表":"◷","番茄钟":"◔","项目风险":"⚑","复盘":"↺"}[item]}</span>{item}
       </button>)}
         </div>
       </details>)}</nav>
@@ -1762,6 +2017,7 @@ function Workbench() {
             <button disabled={busy} onClick={()=>setDay(dateShift(day,1))}>后一天</button>
             <button disabled={busy} onClick={()=>setDay(today)}>今天</button>
             <button disabled={busy} onClick={()=>{setMonth(day.slice(0,7));setPage("月总览");}}>返回月总览</button>
+            <button disabled={busy} onClick={()=>setPage("番茄钟")}>番茄钟</button>
           </div>
         </div>
         <details className="fixedEditor">
@@ -1898,6 +2154,7 @@ function Workbench() {
           })}
         </div></div>
       </section>}
+      {page==="番茄钟" && <PomodoroPage state={pomodoro} busy={busy} run={run} setNotice={setNotice}/>}
     </main>
   </div>;
 }
