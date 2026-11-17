@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from "react";
+import {Fragment, useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import "./style.css";
 
@@ -24,7 +24,7 @@ const estimateText=(item:AiArrangePreview)=>item.estimatedMinutes==null?
 type ScheduleItem={title:string;weekday:number;start?:number;end?:number;
   firstPeriod?:number;lastPeriod?:number;firstWeek?:number;lastWeek?:number};
 type MonthTask = Pick<DayTask, "project_id" | "id" | "title" | "category" | "project_title"> & {starts: string; ends: string; parent_id: string | null};
-type Page = "临时收集" | "知识库" | "AI 助理" | "AI 拆解" | "待分配池" | "项目排期" | "月总览" | "今日时间表" | "番茄钟" | "项目风险" | "复盘";
+type Page = "任务中心" | "临时收集" | "知识库" | "AI 助理" | "AI 拆解" | "待分配池" | "项目排期" | "月总览" | "今日时间表" | "番茄钟" | "项目风险" | "复盘";
 type PlanItem = {title: string; day: string | null;start?:number;end?:number;sourceId?:number;evidence?:string;deadline?:string};
 type SearchResult = {summary:string; engine?:string; sources:{title:string;url:string;snippet?:string}[]};
 type RulePreview = {summary:string;deadline?:string;deadlineEvidence?:string};
@@ -38,7 +38,7 @@ async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> 
     body:body===undefined?undefined:upload?body:JSON.stringify(body)
   });
   const data = await response.json();
-  if(response.status===404 && path.startsWith("/interruptions/") && String(data.message).startsWith("No static resource"))
+  if(response.status===404 && (path.startsWith("/interruptions/") || path==="/task-center") && String(data.message).startsWith("No static resource"))
     throw new Error("当前运行的后端版本过旧。关闭工作台运行窗口，运行 setup.bat 更新，再用 run.bat 启动。");
   if (!response.ok) throw new Error(data.message || "操作失败，请重试");
   return data;
@@ -389,6 +389,7 @@ const workflowSteps: {key:WorkflowStep;title:string}[] = [
   {key:"tasks",title:"拆解子任务"}, {key:"schedule",title:"确认月调度"}
 ];
 const workspaceNav: {title:string; pages:Page[]}[] = [
+  {title:"工作区",pages:["任务中心"]},
   {title:"项目与资料",pages:["临时收集","知识库","AI 助理","AI 拆解"]},
   {title:"任务看板",pages:["今日时间表","番茄钟","月总览","项目排期","待分配池"]},
   {title:"检查进度",pages:["项目风险","复盘"]}
@@ -558,6 +559,11 @@ function ModelConnection({busy,run,notify}: {
   </div>;
 }
 
+const abilityChoices=[
+  ["independent","能独立完成"],["assisted","需要参考示例或指导"],["new","还没做过"],["unknown","不确定／暂无证据"]
+] as const;
+type AbilityAnswer={question:string;choice:typeof abilityChoices[number][0]};
+
 function WorkflowReview({step,detail,busy,run,saved,notify}: {
   step:ReviewStep; detail:Detail; busy:boolean; run:(action:()=>Promise<void>)=>Promise<void>;
   saved:(detail:Detail)=>void; notify:(message:string)=>void;
@@ -571,12 +577,16 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
   const [example,setExample]=useState("");
   const [query,setQuery]=useState(detail.project.title);
   const [track,setTrack]=useState("");
-  const [capability,setCapability]=useState({skills:"",evidence:"",gaps:"",dailyMinutes:90,selected:[] as string[]});
+  const [capability,setCapability]=useState({skills:"",evidence:"",gaps:"",dailyMinutes:90,selected:[] as string[],answers:[] as AbilityAnswer[]});
   const [options,setOptions]=useState<string[]>([]);
+  const [questions,setQuestions]=useState<string[]>([]);
+  const [choices,setChoices]=useState<Partial<Record<number,AbilityAnswer["choice"]>>>({});
+  const [preliminary,setPreliminary]=useState("");
+  const [answered,setAnswered]=useState(false);
   const [profileReady,setProfileReady]=useState(false);
   useEffect(()=>{let active=true;
     api<typeof capability>("/projects/"+detail.project.id+"/capability").then(data=>{
-      if(active){if(data.dailyMinutes)setCapability(data);setProfileReady(true);}
+      if(active){if(data.dailyMinutes)setCapability({...data,answers:data.answers ?? []});setProfileReady(true);}
     }).catch(error=>{if(active)notify(error.message);});
     return ()=>{active=false;};
   },[detail.project.id]);
@@ -584,6 +594,12 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
   const docs=detail.materials.filter(item=>!item.workflow_step);
   const base="/projects/"+detail.project.id+"/workflow/"+step;
   const goalMissing=step==="gap" && !activeGoal;
+  const budgetValid=Number.isInteger(capability.dailyMinutes) && capability.dailyMinutes>=15 && capability.dailyMinutes<=480;
+  const allAnswered=questions.length>0 && questions.every((_,index)=>choices[index]);
+  function resetGap(){
+    if(step!=="gap")return;
+    setQuestions([]);setChoices({});setAnswered(false);setOptions([]);setBody("");setPreliminary("");
+  }
   const editableLabel=step==="goal"?"赛道与目标":step==="rules"?"待确认的规则":"待确认的差距与建议";
   const searchQuery=query.trim();
   const baiduQuery=searchQuery+(step==="rules"?" 官网 官方通知":" 参赛作品 获奖案例");
@@ -596,7 +612,7 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
       const result=await api<Detail>("/projects/"+detail.project.id+"/materials","POST",{title,body:text});
       const id=String(result.materials.at(-1)?.id ?? "");
       if(step==="rules")setSource(id);
-      else {if(source===id)setSource("");setExample(id);}
+      else {if(source===id)setSource("");setExample(id);resetGap();}
       saved(result);
       notify("已存入知识库并选作资料，请核对原文后再发起分析。");
     });
@@ -615,18 +631,7 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
   return <div className="workflowContent">
     {step==="rules" && <p className="muted">选已保存的官网公告或比赛要求，提取期限、评分标准和提交方式。</p>}
     {step==="goal" && <p className="muted">填写参赛赛道、预期目标与当前水平，确认后会作为任务拆解的默认目标。也可以只填赛道，让 AI 生成草稿再改。</p>}
-    {step==="gap" && <p className="muted">选择当前作品，按需选择已归档的对标资料，再主动运行差距分析。</p>}
-    {step==="gap" && <details open className="sourceSearch"><summary>能力问询与时间预算</summary>
-      <p className="muted">按项目记住你的回答。自评仅供参考；没有作品证据时会标为待验证。</p>
-      {([['skills','已经会什么'],['evidence','作品证据、资料标题或链接（没有可写暂无）'],['gaps','想补齐什么、哪些事情暂时不做']] as const).map(([key,label])=>
-        <label key={key}>{label}<textarea rows={2} maxLength={3000} disabled={busy || !profileReady} value={capability[key]} onChange={e=>setCapability({...capability,[key]:e.target.value})}/></label>)}
-      <label>每日可投入分钟<input type="number" min={15} max={480} value={capability.dailyMinutes} disabled={busy || !profileReady} onChange={e=>setCapability({...capability,dailyMinutes:Number(e.target.value)})}/></label>
-      <button disabled={busy || !profileReady || !capability.skills.trim()} onClick={()=>void run(async()=>{
-        await api("/projects/"+detail.project.id+"/capability","PUT",capability);notify("能力档案已保存，后续拆解会自动读取。");
-      })}>保存能力档案</button>
-      {[...new Set([...options,...capability.selected])].map(option=><label key={option}><input type="checkbox" checked={capability.selected.includes(option)} disabled={busy} onChange={e=>setCapability({...capability,selected:e.target.checked?[...capability.selected,option]:capability.selected.filter(x=>x!==option)})}/>{option}</label>)}
-      {!!options.length && <p className="muted">勾选要补齐的事项，再确认差距。未勾选建议不会作为补齐任务自动加入。</p>}
-    </details>}
+    {step==="gap" && <p className="muted">先选当前作品并分析差距，再回答针对这些差距生成的能力选择题。</p>}
     {note?.stale===1 && <p className="notice">规则或目标已更新，旧差距结论仅保留在知识库。请重新分析并确认。</p>}
     {goalMissing && <p className="notice">先确认「赛道与目标」，再分析作品差距。</p>}
     {step==="goal" && <div className="workflowSources">
@@ -660,30 +665,58 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
       </>}
     </section>}
     {step!=="goal" && <div className="workflowSources">
-      <label>{step==="rules"?"规则资料":"当前作品"}<select disabled={busy} value={source} onChange={e=>setSource(e.target.value)}>
+      <label>{step==="rules"?"规则资料":"当前作品"}<select disabled={busy} value={source} onChange={e=>{setSource(e.target.value);resetGap();}}>
         <option value="">从项目知识库选择</option>
         {docs.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
       </select></label>
-      {step==="gap" && <label>对标资料（可选）<select disabled={busy} value={example} onChange={e=>setExample(e.target.value)}>
+      {step==="gap" && <label>对标资料（可选）<select disabled={busy} value={example} onChange={e=>{setExample(e.target.value);resetGap();}}>
         <option value="">暂不使用对标资料</option>
         {docs.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
       </select></label>}
-      <button disabled={busy || !source || goalMissing || source===example} onClick={()=>void run(async()=>{
-        if(step==="gap")await api("/projects/"+detail.project.id+"/capability","PUT",capability);
-        const result=await api<RulePreview & {options?:string[]}>(base+"/preview","POST",{
-          materialId:Number(source),exampleId:example?Number(example):null
+      {step==="gap" && <label>每日可投入分钟<input type="number" min={15} max={480} value={capability.dailyMinutes}
+        disabled={busy || !profileReady} onChange={e=>{setCapability({...capability,dailyMinutes:Number(e.target.value)});setAnswered(false);setOptions([]);}}/></label>}
+      <button disabled={busy || !source || goalMissing || source===example || (step==="gap" && (!profileReady || !budgetValid))} onClick={()=>void run(async()=>{
+        const result=await api<RulePreview & {questions?:string[]}>(base+"/preview","POST",{
+          materialId:Number(source),exampleId:example?Number(example):null,dailyMinutes:step==="gap"?capability.dailyMinutes:undefined
         });
         setBody(result.summary);
-        setOptions(result.options ?? []);
+        if(step==="gap"){
+          if(!result.questions?.length)throw new Error("没有收到能力选择题，请更新工作台后重新分析。");
+          setPreliminary(result.summary);setQuestions(result.questions);setChoices({});setAnswered(false);setOptions([]);
+        }
         if(step==="rules") {
           setDeadline(result.deadline ?? "");
           setDeadlineEvidence(result.deadlineEvidence ?? "");
         }
-        notify("已生成结果，请核对并确认。");
-      })}>{step==="rules"?"提取规则":"分析作品差距"}</button>
+        notify(step==="gap"?"已识别初步差距，请回答下面的能力选择题。":"已生成结果，请核对并确认。");
+      })}>{step==="rules"?"提取规则":"分析差距并生成能力题"}</button>
     </div>}
-    <label>{editableLabel}<textarea rows={6} value={body} maxLength={20000} disabled={busy}
-      onChange={e=>setBody(e.target.value)} placeholder="可手动填写，也可修改已生成的内容" /></label>
+    {step==="gap" && questions.length>0 && <section className="sourceSearch abilitySurvey">
+      <h3>按差距回答能力题</h3>
+      <details open={!answered}><summary>查看初步差距</summary><p className="material">{preliminary}</p></details>
+      {questions.map((question,index)=><fieldset key={question} disabled={busy}>
+        <legend>{index+1}. {question}</legend>
+        {abilityChoices.map(([value,label])=><label className="check" key={value}>
+          <input type="radio" name={"ability-"+index} checked={choices[index]===value} onChange={()=>{
+            setChoices({...choices,[index]:value});setAnswered(false);setOptions([]);
+          }}/>{label}
+        </label>)}
+      </fieldset>)}
+      <button disabled={busy || !allAnswered || !budgetValid || goalMissing} onClick={()=>void run(async()=>{
+        const answers=questions.map((question,index)=>({question,choice:choices[index]!}));
+        const result=await api<RulePreview & {options?:string[]}>(base+"/preview","POST",{
+          materialId:Number(source),exampleId:example?Number(example):null,dailyMinutes:capability.dailyMinutes,answers
+        });
+        setBody(result.summary);setOptions(result.options ?? []);setAnswered(true);
+        setCapability(current=>({...current,answers,selected:[]}));
+      })}>根据回答更新建议</button>
+      {answered && options.length>0 && <div><p>选择要补齐的事项</p>
+        {options.map(option=><label className="check" key={option}><input type="checkbox" checked={capability.selected.includes(option)}
+          disabled={busy} onChange={e=>setCapability({...capability,selected:e.target.checked?[...capability.selected,option]:capability.selected.filter(x=>x!==option)})}/>{option}</label>)}
+      </div>}
+    </section>}
+    {(step!=="gap" || answered || (!questions.length && !!body)) && <label>{editableLabel}<textarea rows={6} value={body} maxLength={20000} disabled={busy}
+      onChange={e=>setBody(e.target.value)} placeholder="可手动填写，也可修改已生成的内容" /></label>}
     {step==="rules" && <>
       {deadlineEvidence && <p className="muted">模型标出的日期依据 · {deadlineEvidence}</p>}
       <label>核对项目提交截止日（留空保留 {detail.project.deadline}）
@@ -695,9 +728,8 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
         }}/>
       </details>
     </>}
-    <button className="primary" disabled={busy || goalMissing || !body.trim()} onClick={()=>void run(async()=>{
-      if(step==="gap")await api("/projects/"+detail.project.id+"/capability","PUT",capability);
-      const result=await api<Detail>(base,"PUT",{body,deadline:step==="rules"?deadline:null});
+    <button className="primary" disabled={busy || goalMissing || !body.trim() || (step==="gap" && (!answered || !budgetValid))} onClick={()=>void run(async()=>{
+      const result=await api<Detail>(base,"PUT",{body,deadline:step==="rules"?deadline:null,capability:step==="gap"?capability:undefined});
       saved(result);
       notify("已确认并保存到项目知识库。");
     })}>确认并存入知识库</button>
@@ -1511,9 +1543,87 @@ function PomodoroPage({state,busy,run,setNotice}: {
   </div>;
 }
 
-function MonthOverview({month, setMonth, openDay, dropOn,children}: {
+function stageColors(id:string,parents:Map<string,string|null>,projectId:number|undefined,light:boolean):React.CSSProperties {
+  let stage=id;
+  const visited=new Set([stage]);
+  for(let parent=parents.get(stage);parent && parents.get(parent) && !visited.has(parent);parent=parents.get(stage)){
+    stage=parent;
+    visited.add(stage);
+  }
+  let hash=2166136261;
+  for(const char of (projectId ?? "")+":"+stage)hash=Math.imul(hash ^ char.charCodeAt(0),16777619);
+  const hue=(hash>>>0)%360;
+  return {
+    "--stage-background":`hsl(${hue} 37% ${light?89:34}%)`,
+    "--stage-ink":light?`hsl(${hue} 45% 24%)`:"#fff",
+    "--stage-border":`hsl(${hue} 33% ${light?73:34}%)`
+  } as React.CSSProperties;
+}
+
+function ProjectBasket({tasks,project,onSelect,selected}: {
+  tasks:Task[];project?:Project;onSelect:(task:Task)=>void;selected?:string;
+}) {
+  const parents=new Map(tasks.map(task=>[task.id,task.parentId]));
+  function childrenOf(id:string):React.ReactNode {
+    return tasks.filter(task=>task.parentId===id).map(task=>{
+      const hasChildren=tasks.some(child=>child.parentId===task.id);
+      const chip=<button type="button" className="stageChip" style={stageColors(task.id,parents,project?.id,true)}
+        aria-pressed={selected===task.id} onClick={()=>onSelect(task)} title={task.starts+" 至 "+task.ends}>
+        <span>{task.title || "未命名任务"}</span><small>{task.starts.slice(5)}{task.starts!==task.ends?"–"+task.ends.slice(5):""}</small>
+      </button>;
+      return hasChildren?<details className="basketBranch" key={task.id}>
+        <summary style={stageColors(task.id,parents,project?.id,true)}>{task.title || "未命名阶段"}</summary>
+        <div className="stageChips">{chip}{childrenOf(task.id)}</div>
+      </details>:<Fragment key={task.id}>{chip}</Fragment>;
+    });
+  }
+  return <div className="basketTasks">
+    {tasks.filter(task=>task.parentId===null).map((task,index)=><details key={task.id} className="basketCard" open={index===0 || undefined}>
+      <summary style={stageColors(task.id,parents,project?.id,false)}>{task.title || "未命名大任务"}</summary>
+      <div className="stageChips">
+        <button type="button" className="stageChip" aria-pressed={selected===task.id} onClick={()=>onSelect(task)}>定位大任务</button>
+        {childrenOf(task.id)}
+      </div>
+    </details>)}
+    {!tasks.length && <p className="muted">暂无任务。</p>}
+  </div>;
+}
+
+function ScheduleMonthControl({month,setMonth}: {month:string;setMonth:(month:string)=>void}) {
+  const move=(direction:number)=>{
+    const target=new Date(month+"-01T00:00:00Z");
+    target.setUTCMonth(target.getUTCMonth()+direction);
+    setMonth(target.toISOString().slice(0,7));
+  };
+  return <div className="scheduleMonthControl">
+    <button type="button" aria-label="上个月" onClick={()=>move(-1)}>‹</button>
+    <input type="month" aria-label="显示月份" value={month} onChange={e=>{if(e.target.value)setMonth(e.target.value);}}/>
+    <button type="button" aria-label="下个月" onClick={()=>move(1)}>›</button>
+    <button type="button" onClick={()=>setMonth(today.slice(0,7))}>本月</button>
+  </div>;
+}
+
+function ProjectStageRail({project,tasks,selected,onSelect}: {
+  project?:Project;tasks:Task[];selected?:string;onSelect:(task:Task)=>void;
+}) {
+  const parents=new Map(tasks.map(task=>[task.id,task.parentId]));
+  return <aside className="scheduleRail projectStageRail" aria-label="项目阶段">
+    <h3>{project?.title ?? "项目阶段"}</h3>
+    {tasks.filter(task=>!task.parentId).map((root,index)=><details className="stageGroup" key={root.id} open={index===0 || undefined}>
+      <summary>{root.title || "未命名大任务"}</summary>
+      {[root,...tasks.filter(task=>task.parentId===root.id)].map(task=><button key={task.id} type="button" className="stageLane"
+        style={stageColors(task.id,parents,project?.id,false)} aria-pressed={selected===task.id}
+        onClick={()=>onSelect(task)} title={task.title+" · "+task.starts+" 至 "+task.ends}>
+        <span>{task===root?"全部阶段":task.title || "未命名阶段"}</span><small>{task.ends.slice(5)}</small>
+      </button>)}
+    </details>)}
+    {!tasks.length && <p className="muted">暂无项目阶段。</p>}
+  </aside>;
+}
+
+function MonthOverview({month, setMonth, openDay, dropOn,children,onGantt}: {
   month: string; setMonth: (month: string) => void; openDay: (day: string) => void;
-  dropOn:(day:string)=>React.HTMLAttributes<HTMLElement>;children:React.ReactNode;
+  dropOn:(day:string)=>React.HTMLAttributes<HTMLElement>;children:React.ReactNode;onGantt:()=>void;
 }) {
   const [result, setResult] = useState<{month:string;tasks:MonthTask[];fixed:{day:string;blocks:number}[]}>();
   const [error, setError] = useState("");
@@ -1526,9 +1636,34 @@ function MonthOverview({month, setMonth, openDay, dropOn,children}: {
     return () => {current=false;};
   }, [month]);
   const [expandedWeeks,setExpandedWeeks]=useState<string[]>([]);
+  const [category,setCategory]=useState("");
+  const [selection,setSelection]=useState<{projectId:number;id:string}>();
+  const calendarRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!selection)return;
+    const key=selection.projectId+":"+selection.id;
+    const bar=calendarRef.current?.querySelector<HTMLElement>('[data-calendar-task="'+CSS.escape(key)+'"]');
+    bar?.scrollIntoView({block:"nearest",inline:"nearest"});
+    bar?.focus({preventScroll:true});
+  },[selection]);
   const tasks = result?.month === month
     ? result.tasks.filter(task=>task.parent_id || !task.id.startsWith("assistant-inbox-"))
     : [];
+  const parentsByProject=new Map<number,Map<string,string|null>>();
+  const projectBaskets=new Map<number,{project:Project;tasks:Task[]}>();
+  for(const task of tasks) {
+    const parents=parentsByProject.get(task.project_id) ?? new Map();
+    parents.set(task.id,task.parent_id);
+    parentsByProject.set(task.project_id,parents);
+    const basket=projectBaskets.get(task.project_id) ?? {
+      project:{id:task.project_id,title:task.project_title,category:task.category,deadline:""},tasks:[]
+    };
+    basket.tasks.push({id:task.id,parentId:task.parent_id,title:task.title,starts:task.starts,ends:task.ends});
+    projectBaskets.set(task.project_id,basket);
+  }
+  const categories=[...new Set(tasks.map(task=>task.category))];
+  const filter=categories.includes(category)?category:"";
+  const visibleTasks=tasks.filter(task=>!filter || task.category===filter);
   const fixedCounts=new Map((result?.month===month?result.fixed:[]).map(item=>[item.day,item.blocks]));
   const first = month + "-01";
   const next = new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),1)).toISOString().slice(0,10);
@@ -1536,19 +1671,41 @@ function MonthOverview({month, setMonth, openDay, dropOn,children}: {
   const weeks = Math.ceil((offset+delta(first,next))/7);
   return <section className="card">
     <div className="sectionHead">
-      <div><h2>正式月排期</h2><p className="muted">点击日期可查看当天任务。深色为大任务，浅色为子任务。</p></div>
-      <label>月份<input type="month" value={month} onChange={e=>{if(e.target.value)setMonth(e.target.value);}} /></label>
+      <div><h2>正式月排期</h2><p className="muted">点击日期查看当天任务。</p></div>
+      <div className="viewToggle" aria-label="排期视图">
+        <button type="button" aria-current="page">月历</button>
+        <button type="button" onClick={onGantt}>甘特图</button>
+      </div>
     </div>
     {children}
     {error && <p className="alert" role="alert">{error}</p>}
     {!error && result?.month !== month && <p className="muted" role="status">正在读取排期…</p>}
-    <div className="calendar">
+    <div className="scheduleWorkspace">
+      <aside className="scheduleRail" aria-label="月历项目篮子">
+        <h3>项目篮子</h3>
+        <div className="scheduleFilters" aria-label="项目类别">
+          {["",...categories].map(value=><button key={value} type="button" aria-pressed={filter===value}
+            onClick={()=>{setCategory(value);setSelection(undefined);}}>{value || "全部"}</button>)}
+        </div>
+        {[...projectBaskets.values()].filter(({project})=>!filter || project.category===filter).map(({project,tasks:basketTasks})=>
+          <details className="monthProjectCard" key={project.id} open={projectBaskets.size===1 || undefined}>
+            <summary>{project.title}<small>{project.category} · {basketTasks.length} 项</small></summary>
+            <ProjectBasket project={project} tasks={basketTasks}
+              selected={selection?.projectId===project.id?selection.id:undefined}
+              onSelect={task=>setSelection({projectId:project.id,id:task.id})}/>
+          </details>
+        )}
+        {result?.month===month && !projectBaskets.size && <p className="muted">本月暂无已发布项目。</p>}
+      </aside>
+    <div className="schedulePane">
+    <ScheduleMonthControl month={month} setMonth={value=>{setSelection(undefined);setMonth(value);}}/>
+    <div className="calendar" ref={calendarRef}>
       <div className="weekHeader">{["一","二","三","四","五","六","日"].map(name=><span key={name}>{name}</span>)}</div>
       {Array.from({length:weeks},(_,week)=>{
         const weekStart = dateShift(first,week*7-offset);
         const weekEnd = dateShift(weekStart,6);
         const laneEnds:number[]=[];
-        const segments=tasks.filter(task=>task.starts<=weekEnd && task.ends>=weekStart).flatMap(task=>{
+        const segments=visibleTasks.filter(task=>task.starts<=weekEnd && task.ends>=weekStart).flatMap(task=>{
           const start=Math.max(0,delta(weekStart,task.starts),delta(weekStart,first));
           const end=Math.min(6,delta(weekStart,task.ends),delta(weekStart,next)-1);
           return start<=end?[{task,start,end}]:[];
@@ -1559,7 +1716,8 @@ function MonthOverview({month, setMonth, openDay, dropOn,children}: {
             laneEnds[lane]=segment.end;
             return {...segment,lane};
           });
-        const expanded=expandedWeeks.includes(weekStart);
+        const matchesSelection=(task:MonthTask)=>selection?.projectId===task.project_id && selection.id===task.id;
+        const expanded=expandedWeeks.includes(weekStart) || segments.some(segment=>segment.lane>=3 && matchesSelection(segment.task));
         const hidden=segments.filter(segment=>segment.lane>=3).length;
         return <div className="calendarWeek" key={weekStart}>
           {Array.from({length:7},(_,column)=>{
@@ -1571,21 +1729,24 @@ function MonthOverview({month, setMonth, openDay, dropOn,children}: {
             </button>;
           })}
           {segments.filter(({lane})=>expanded || lane<3).map(({task,start,end,lane})=>
-            <button className={"calendarBar"+(task.parent_id?" subtask":"")}
+            <button className={"calendarBar"+(task.parent_id?" subtask":"")+(matchesSelection(task)?" selectedCalendarBar":"")}
               key={task.project_id+":"+task.id}
+              data-calendar-task={task.project_id+":"+task.id}
               title={task.project_title+" / "+task.title+" · "+task.starts+" 至 "+task.ends}
-              style={{gridColumn:`${start+1} / ${end+2}`,gridRow:lane+2}}
+              style={{gridColumn:`${start+1} / ${end+2}`,gridRow:lane+2,...stageColors(task.id,parentsByProject.get(task.project_id)!,task.project_id,!!task.parent_id)}}
               onClick={()=>openDay(dateShift(weekStart,start))}>{task.title}</button>
           )}
           {hidden>0 && <button type="button" className="calendarMore" aria-expanded={expanded}
             style={{gridRow:expanded?laneEnds.length+2:5}}
-            onClick={()=>setExpandedWeeks(weeks=>expanded?weeks.filter(key=>key!==weekStart):[...weeks,weekStart])}>
+            onClick={()=>{if(expanded)setSelection(undefined);setExpandedWeeks(weeks=>expanded?weeks.filter(key=>key!==weekStart):[...weeks,weekStart]);}}>
             {expanded?"收起本周任务":"展开本周其余 "+hidden+" 项"}
           </button>}
         </div>;
       })}
     </div>
     {result?.month===month && !tasks.length && <p className="empty">这个月还没有应用到正式排期的任务。</p>}
+    </div>
+    </div>
   </section>;
 }
 
@@ -1862,8 +2023,142 @@ function Review({detail,busy,run,onSaved}: {
   </section>;
 }
 
+type CenterTask = {
+  project_id:number; id:string; title:string; project_title:string; category:string;
+  starts:string|null; ends:string|null; deadline:string|null; status:Status;
+  actual_minutes:number|null; completed_day:string|null; important:number|null; pending:number;
+};
+
+function TaskCenter({projects,project,busy,run,onUpdated,onNavigate,onFocus,focusAvailable}: {
+  projects:Project[];project?:Project;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>;
+  onUpdated:(detail:Detail)=>void;onNavigate:(projectId:number,page:Page,day?:string)=>void;
+  onFocus:(task:CenterTask)=>void;focusAvailable:boolean;
+}) {
+  const [tasks,setTasks]=useState<CenterTask[]>();
+  const [error,setError]=useState("");
+  const [category,setCategory]=useState("");
+  const [view,setView]=useState<"list"|"board"|"quadrants">("list");
+  const createDialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    let active=true;
+    api<CenterTask[]>("/task-center").then(items=>{if(active)setTasks(items);})
+      .catch(issue=>{if(active)setError(issue.message);});
+    return ()=>{active=false;};
+  },[]);
+  const all=tasks ?? [];
+  const categories=[...new Set([...projectCategories,...all.map(task=>task.category)])];
+  const visible=all.filter(task=>!category || task.category===category);
+  const open=visible.filter(task=>task.status!=="done");
+  const due=(task:CenterTask)=>task.deadline ?? task.ends;
+  const weekStart=dateShift(today,-((new Date(today+"T00:00:00Z").getUTCDay()+6)%7));
+  const completed=visible.filter(task=>task.status==="done" && task.completed_day && task.completed_day>=weekStart && task.completed_day<=today);
+  const groups:[string,CenterTask[],string?][]=view==="board"?
+    (Object.keys(statusLabels) as Status[]).map(status=>[statusLabels[status],visible.filter(task=>task.status===status)]):
+    view==="quadrants"?[
+      ["重要且紧急",open.filter(task=>task.important===1 && !!due(task) && due(task)!<=today),"urgent"],
+      ["重要但不紧急",open.filter(task=>task.important===1 && (!due(task) || due(task)!>today))],
+      ["紧急但未标重要",open.filter(task=>task.important!==1 && !!due(task) && due(task)!<=today),"urgent"],
+      ["不紧急且未标重要",open.filter(task=>task.important!==1 && (!due(task) || due(task)!>today))]
+    ]:[
+      ["逾期",open.filter(task=>!!due(task) && due(task)!<today),"urgent"],
+      ["今天",open.filter(task=>due(task)===today || ((!due(task) || due(task)!>today) &&
+        !!task.starts && task.starts<=today && !!task.ends && task.ends>=today))],
+      ["接下来",open.filter(task=>!task.pending && (!due(task) || due(task)!>today) &&
+        (!task.starts || task.starts>today || !task.ends || task.ends<today))],
+      ["待分配",open.filter(task=>task.pending && (!due(task) || due(task)!>today))],
+      ["已完成",visible.filter(task=>task.status==="done")]
+    ];
+  async function loadTasks(){setTasks(await api<CenterTask[]>("/task-center"));}
+  function updateStatus(task:CenterTask,status:Status) {
+    void run(async()=>{
+      onUpdated(await api<Detail>("/projects/"+task.project_id+"/tasks/"+encodeURIComponent(task.id)+"/progress","PUT",
+        {status,actualMinutes:task.actual_minutes}));
+      await loadTasks();
+    });
+  }
+  return <section className="taskCenter">
+    <div className="centerStats">
+      <div><span className="centerStatIcon todoIcon" aria-hidden="true">□</span><div><strong>{open.length}</strong><small>待办（含进行中）</small></div></div>
+      <div><span className="centerStatIcon dueIcon" aria-hidden="true">◷</span><div><strong>{open.filter(task=>due(task)===today).length}</strong><small>今天到期</small></div></div>
+      <div><span className="centerStatIcon doneIcon" aria-hidden="true">✓</span><div><strong>{completed.length}</strong><small>本周完成</small></div></div>
+    </div>
+    <div className="centerToolbar">
+      <div className="centerFilters" aria-label="筛选任务类别">
+        {["",...categories].map(value=><button type="button" key={value} aria-pressed={category===value}
+          onClick={()=>setCategory(value)}>{value || "全部"} <small>{value?all.filter(task=>task.category===value).length:all.length}</small></button>)}
+      </div>
+      <button type="button" className="centerPrimary" disabled={busy} onClick={()=>{
+        if(projects.length)createDialog.current?.showModal();
+        else onNavigate(0,"知识库");
+      }}>{projects.length?"＋ 新建任务":"＋ 新建项目"}</button>
+    </div>
+    <dialog ref={createDialog} className="centerDialog">
+      <h2>新建任务</h2>
+      <form onSubmit={event=>{
+        event.preventDefault();
+        const form=event.currentTarget,fields=new FormData(form);
+        void run(async()=>{
+          await api("/projects/"+fields.get("project")+"/unassigned","POST",{title:fields.get("title"),deadline:fields.get("deadline")});
+          form.reset();createDialog.current?.close();await loadTasks();
+        });
+      }}>
+        <label>所属项目<select name="project" defaultValue={project?.id}>{projects.map(p=><option key={p.id} value={p.id}>{p.category} / {p.title}</option>)}</select></label>
+        <label>任务标题<input name="title" required maxLength={200}/></label>
+        <label>截止日期（可选）<input name="deadline" type="date"/></label>
+        <p className="muted">保存到该项目的待分配池。</p>
+        <div className="actions"><button className="centerPrimary" disabled={busy}>创建任务</button>
+          <button type="button" disabled={busy} onClick={()=>createDialog.current?.close()}>取消</button></div>
+      </form>
+    </dialog>
+    <div className="centerViews" aria-label="任务视图">
+      {([["list","清单"],["board","看板"],["quadrants","四象限"]] as const).map(([key,label])=>
+        <button key={key} type="button" aria-pressed={view===key} onClick={()=>setView(key)}>{label}</button>)}
+    </div>
+    {error && <p className="alert" role="alert">{error}</p>}
+    {!error && !tasks && <p className="muted" role="status">正在读取任务…</p>}
+    {tasks && <div className={"centerGroups "+view}>
+      {groups.filter(([,items])=>view!=="list" || items.length>0).map(([label,items,tone])=><section className="centerGroup" key={label}>
+        <h2 className={tone}>{label} <small>{items.length} 项</small></h2>
+        {!items.length && <p className="muted">暂无任务</p>}
+        {items.map(task=>{
+          const date=due(task);
+          const focus=task.status!=="done" && !task.pending && task.starts!=null && task.starts<=today && task.ends!=null && task.ends>=today;
+          return <article className="centerTask" key={task.project_id+":"+task.id}>
+            <button type="button" className="centerCheck" disabled={busy || !!task.pending}
+              aria-label={(task.status==="done"?"重新打开「":"完成「")+task.title+"」"}
+              onClick={()=>updateStatus(task,task.status==="done"?"todo":"done")}>{task.status==="done"?"✓":""}</button>
+            <div className="centerTaskBody">
+              <strong>{task.title}</strong>
+              <div className="centerTaskMeta">
+                <span className="centerCategory" data-category={task.category}>{task.category}</span>
+                <button type="button" className="projectLink" onClick={()=>onNavigate(task.project_id,task.pending?"待分配池":"项目排期",task.starts ?? undefined)}>{task.project_title}</button>
+                {date && <span className={task.status!=="done" && date<today?"urgent":""}>{task.deadline?"截止":"计划结束"} {date}</span>}
+                {task.actual_minutes!=null && <span>实耗 {task.actual_minutes} 分钟</span>}
+                {task.pending>0 && <span>未分配日期</span>}
+              </div>
+            </div>
+            <div className="centerTaskActions">
+              {!task.pending && <><button type="button" aria-pressed={task.important===1} disabled={busy}
+                aria-label={"标记重要："+task.title} onClick={()=>void run(async()=>setTasks(await api<CenterTask[]>(
+                  "/projects/"+task.project_id+"/tasks/"+encodeURIComponent(task.id)+"/importance","PUT",{important:task.important!==1}
+                )))}>{task.important===1?"★":"☆"}</button>
+                {view==="board" && <select aria-label={task.title+"的状态"} value={task.status} disabled={busy}
+                  onChange={e=>updateStatus(task,e.target.value as Status)}>
+                  {Object.entries(statusLabels).map(([key,text])=><option key={key} value={key}>{text}</option>)}
+                </select>}</>}
+              {focus && <button type="button" disabled={busy || !focusAvailable} onClick={()=>onFocus(task)}>▷ 专注</button>}
+              {!!task.pending && <button type="button" onClick={()=>onNavigate(task.project_id,"待分配池")}>去分配</button>}
+            </div>
+          </article>;
+        })}
+      </section>)}
+      {view==="list" && !visible.length && <p className="empty">暂无任务，可新建任务或从 AI 拆解应用排期。</p>}
+    </div>}
+  </section>;
+}
+
 function Workbench() {
-  const [page,setPage] = useState<Page>("知识库");
+  const [page,setPage] = useState<Page>("任务中心");
   const [projects,setProjects] = useState<Project[]>([]);
   const [detail,setDetail] = useState<Detail>();
   const [tasks,setTasks] = useState<Task[]>([]);
@@ -1886,6 +2181,14 @@ function Workbench() {
   const [scheduleStart,setScheduleStart] = useState("");
   const [bufferDays,setBufferDays] = useState(1);
   const [collapsed,setCollapsed] = useState<Set<string>>(new Set());
+  const [basketFocus,setBasketFocus]=useState<{id:string}>();
+  const gantt=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!basketFocus)return;
+    const row=gantt.current?.querySelector<HTMLElement>('[data-task-id="'+CSS.escape(basketFocus.id)+'"]');
+    row?.focus({preventScroll:true});
+    row?.scrollIntoView({block:"nearest",inline:"nearest"});
+  },[basketFocus]);
   const project = detail?.project;
   const projectPath = "/projects/" + project?.id;
   const slots = quarterHours.filter(minutes=>minutes<=1410);
@@ -1927,14 +2230,17 @@ function Workbench() {
     return () => {active = false;};
   }, [day,page]);
 
-  function switchProject(id: string) {
+  function switchProject(id: string, destination?:Page, taskDay?:string) {
     if (dirty && !window.confirm("当前草稿有未保存修改，确定切换项目吗？")) return;
     void run(async () => {
       const data = await api<Detail>("/projects/"+id);
       receive(data);
       setGoal("");
       setCollapsed(new Set());
-      setMonth((data.draft.tasks?.[0]?.starts ?? today).slice(0,7));
+      setBasketFocus(undefined);
+      setMonth((taskDay ?? data.draft.tasks?.[0]?.starts ?? today).slice(0,7));
+      if(destination==="项目排期")setOfficial(true);
+      if(destination)setPage(destination);
     });
   }
   function change(next: Task[]) {
@@ -2044,6 +2350,14 @@ function Workbench() {
   const monthStart = month + "-01";
   const monthLength = new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).getUTCDate();
   const displayTasks = official ? detail?.official ?? [] : tasks;
+  const taskParents=new Map(displayTasks.map(task=>[task.id,task.parentId]));
+  function locateBasketTask(task:Task) {
+    const ancestors=new Set<string>([task.id]);
+    for(let parent=task.parentId;parent && !ancestors.has(parent);parent=taskParents.get(parent) ?? null)ancestors.add(parent);
+    setCollapsed(current=>new Set([...current].filter(id=>!ancestors.has(id))));
+    if(task.starts.slice(0,7)>month || task.ends.slice(0,7)<month)setMonth(task.starts.slice(0,7));
+    setBasketFocus({id:task.id});
+  }
   function taskRows(parentId:string|null,depth=0):{task:Task;depth:number}[] {
     return displayTasks.filter(task=>task.parentId===parentId).flatMap(task=>[
       {task,depth},...(collapsed.has(task.id)?[]:taskRows(task.id,depth+1))
@@ -2126,13 +2440,13 @@ function Workbench() {
     placement={page==="项目排期" && !official?{tasks,stage:stagePool}:undefined}/>;
   const categories = [...new Set(waiting.map(task=>task.category))];
 
-  return <div className="shell">
+  return <div className={"shell"+(page==="任务中心"?" centerShell":"")}>
     <aside><div className="brand"><span>日</span><div>项目工作台<small>本机工作区</small></div></div>
       <nav>{workspaceNav.map(group=><details className="navGroup" key={group.title} open>
         <summary>{group.title}</summary>
         <div className="navItems">
         {group.pages.map(item => <button key={item} className={page===item?"active":""} aria-current={page===item?"page":undefined} disabled={busy} onClick={()=>setPage(item)}>
-        <span aria-hidden="true">{{"临时收集":"⊞","知识库":"▤","AI 助理":"◇","AI 拆解":"✧","待分配池":"▧","项目排期":"▥","月总览":"▦","今日时间表":"◷","番茄钟":"◔","项目风险":"⚑","复盘":"↺"}[item]}</span>{item}
+        <span aria-hidden="true">{{"任务中心":"☷","临时收集":"⊞","知识库":"▤","AI 助理":"◇","AI 拆解":"✧","待分配池":"▧","项目排期":"▥","月总览":"▦","今日时间表":"◷","番茄钟":"◔","项目风险":"⚑","复盘":"↺"}[item]}</span>{item}
       </button>)}
         </div>
       </details>)}</nav>
@@ -2152,11 +2466,25 @@ function Workbench() {
       </details>
     </aside>
     <main>
-      <header><div><p className="eyebrow">{project ? <>{project.category} / <button type="button" className="projectLink"
-        onClick={()=>setPage("知识库")}>{project.title}</button></> : "工作区"}</p><h1>{page}</h1></div></header>
+      {page==="任务中心"?<header className="centerHeading"><h1>任务中心</h1><p>清单 / 看板 / 四象限</p></header>:
+        <header><div><p className="eyebrow">{project ? <>{project.category} / <button type="button" className="projectLink"
+        onClick={()=>setPage("知识库")}>{project.title}</button></> : "工作区"}</p><h1>{page}</h1></div></header>}
       {error && <p role="alert" className="alert">{error}</p>}
       {notice && <p role="status" className="notice">{notice}</p>}
       {busy && <p role="status" className="notice">处理中…</p>}
+      {page==="任务中心" && <TaskCenter projects={projects} project={project} busy={busy} run={run}
+        onUpdated={data=>{if(data.project.id===project?.id)setDetail(data);}}
+        onNavigate={(id,destination,taskDay)=>{
+          if(id && id!==project?.id){switchProject(String(id),destination,taskDay);return;}
+          if(taskDay)setMonth(taskDay.slice(0,7));
+          if(destination==="项目排期")setOfficial(true);
+          setPage(destination);
+        }}
+        focusAvailable={!pomodoro.running && pomodoro.remaining>=pomodoro.duration*60}
+        onFocus={task=>{
+          pomodoro.restoreInterruption({projectId:task.project_id,taskId:task.id,title:task.title},pomodoro.focusMinutes*60);
+          setPage("番茄钟");
+        }}/>}
       {(page==="临时收集" || page==="今日时间表" || page==="番茄钟" || page==="项目排期") && <InterruptionPanel project={project} busy={busy} run={run} timer={pomodoro} onSchedule={page==="今日时间表" || page==="项目排期"} refresh={async()=>{
         if(page==="今日时间表"){setAiPlan(undefined);setSchedule(await api<DayTask[]>("/day/"+day));}
       }}/>}
@@ -2291,6 +2619,10 @@ function Workbench() {
       </section>}
       {page==="项目排期" && <div className="planningLayout"><section className="card">
         <div className="sectionHead"><div><h2>项目排期</h2><p className="muted">{official ? "已发布的任务" : dirty ? "草稿有未保存修改" : detail?.draft.applied ? "草稿已应用" : "待确认草稿"}</p></div>
+          <div className="viewToggle" aria-label="排期视图">
+            <button type="button" aria-current="page">甘特图</button>
+            <button type="button" onClick={()=>setPage("月总览")}>月历</button>
+          </div>
           {detail && official && !!detail.official.length && <button disabled={busy} onClick={()=>void run(async()=>{
             const lines=detail.official.map(task=>"- "+task.title+" · "+task.starts+" 至 "+task.ends+
               (task.deadline?" · 截止 "+task.deadline:""));
@@ -2325,9 +2657,8 @@ function Workbench() {
             setMonth(proposal[0].starts.slice(0,7));
             setNotice("已保存调整后的草稿。点击确认应用后更新正式排期。");
           }}/>}
-        {!official && project && <div className="autoArrangement">
-          <h3>临时安排</h3>
-          <p className="muted">当前编辑的是草稿。确认后才会写入正式看板。</p>
+        {!official && project && <details className="autoArrangement scheduleOptions">
+          <summary>自动安排选项</summary>
           <div className="actions">
             <label className="check"><input type="checkbox" checked={autoArrange} disabled={busy}
               onChange={e=>setAutoArrange(e.target.checked)} /> 确认时自动安排未来子任务</label>
@@ -2341,15 +2672,19 @@ function Workbench() {
               disabled={busy} onChange={e=>{setBufferDays(e.target.valueAsNumber || 0);}}/></label>}
           </div>
           {autoArrange && <p className="muted">每天从所选时刻起找 2 小时内的空档，每项暂排 30 分钟。截止前预留 {bufferDays} 天，已有时段会避开，排不下的留在当天待排区。</p>}
-        </div>}
-        <label className="month">显示月份<input type="month" value={month} onChange={e=>{if(e.target.value)setMonth(e.target.value);}} /></label>
+        </details>}
+        <div className="scheduleWorkspace">
+        <ProjectStageRail key={project?.id+":"+official} project={project} tasks={displayTasks}
+          selected={basketFocus?.id} onSelect={locateBasketTask}/>
+        <div className="schedulePane">
+        <ScheduleMonthControl month={month} setMonth={setMonth}/>
         <div className="actions">
           <button disabled={!displayTasks.length} onClick={()=>setCollapsed(new Set(displayTasks.flatMap(task=>task.parentId?[task.parentId]:[])))}>全部折叠</button>
           <button disabled={!collapsed.size} onClick={()=>setCollapsed(new Set())}>全部展开</button>
         </div>
         <p className="muted">拖动色块可移动整段任务，拖动两端可调整起止日。拖动大任务会一起移动子任务。</p>
-        <fieldset disabled={busy} className="scheduleField"><div className="scheduleGrid">
-          <div className="row scheduleHeader"><strong className="taskCell">{project?.title ?? "项目任务篮子"}</strong><div className="dates" style={{gridTemplateColumns:`repeat(${monthLength},minmax(32px,1fr))`}}>
+        <fieldset disabled={busy} className="scheduleField"><div className="scheduleGrid" ref={gantt}>
+          <div className="row scheduleHeader"><strong className="taskCell">任务 / 阶段</strong><div className="dates" style={{gridTemplateColumns:`repeat(${monthLength},minmax(24px,1fr))`}}>
             {Array.from({length:monthLength},(_,i)=>{
               const date=dateShift(monthStart,i);
               return <button key={i} className="date" onClick={()=>openDay(date)} {...dropOn(date)}>{i+1}</button>;
@@ -2358,7 +2693,7 @@ function Workbench() {
           {ordered.map(({task,depth})=>{
             const first=Math.max(0,delta(monthStart,task.starts));
             const last=Math.min(monthLength-1,delta(monthStart,task.ends));
-            return <div className="row" key={task.id} onDragOver={event=>{
+            return <div className="row" key={task.id} data-task-id={task.id} tabIndex={-1} onDragOver={event=>{
               if(official || busy || !event.dataTransfer.types.includes(pendingDragType))return;
               event.preventDefault();
               event.dataTransfer.dropEffect="move";
@@ -2375,8 +2710,12 @@ function Workbench() {
                     if(next.has(task.id))next.delete(task.id);else next.add(task.id);
                     return next;
                   })}>{collapsed.has(task.id)?"展开子任务":"折叠子任务"}</button>}
+                <details className="timelineTaskDetail">
+                  <summary style={stageColors(task.id,taskParents,project?.id,true)}>
+                    <strong>{task.title || "未命名任务"}</strong>
+                    <small>{task.starts.slice(5)}{task.starts!==task.ends?"–"+task.ends.slice(5):""}</small>
+                  </summary>
                 {official ? <>
-                  <strong>{task.title}</strong>
                   <button className="danger taskDelete" disabled={dirty || busy}
                     title={dirty?"先保存草稿修改，再删除正式任务":undefined}
                     onClick={()=>deleteOfficialTask(project!.id,task.id,task.title,displayTasks.some(item=>item.parentId===task.id))}>删除正式任务</button>
@@ -2392,8 +2731,9 @@ function Workbench() {
                     <button onClick={()=>{const ids=taskBranch(tasks,task.id);change(tasks.filter(t=>!ids.has(t.id)));}}>移除</button>
                   </div>
                 </>}
+                </details>
               </div>
-              <div className="dates track" style={{gridTemplateColumns:`repeat(${monthLength},minmax(32px,1fr))`}}>
+              <div className="dates track" style={{gridTemplateColumns:`repeat(${monthLength},minmax(24px,1fr))`}}>
                 {Array.from({length:monthLength},(_,i)=><div key={i} className="target" style={{gridColumn:i+1}} onDragOver={e=>{if(!official && !busy)e.preventDefault();}} onDrop={e=>{
                   e.preventDefault();
                   if(official || busy)return;
@@ -2412,7 +2752,7 @@ function Workbench() {
                     if(e.dataTransfer.types.includes(pendingDragType))dropIntoTask(e,task,date);
                     else dropTask(e.dataTransfer,date);
                   }}
-                  style={{gridColumn:`${first+1} / ${last+2}`}}>
+                  style={{gridColumn:`${first+1} / ${last+2}`,...stageColors(task.id,taskParents,project?.id,!!task.parentId)}}>
                   {!official && task.starts>=monthStart && <span className="barHandle" title="拖动调整开始日期"
                     draggable={!busy} onDragStart={e=>{e.stopPropagation();e.dataTransfer.setData("application/x-workbench-resize","start:"+task.id);}}/>}
                   <span className="barText">{task.title || "未命名"}</span>
@@ -2424,8 +2764,10 @@ function Workbench() {
           })}
           {!ordered.length && <p className="empty">还没有任务。可以从 AI 拆解生成，或者手动添加。</p>}
         </div></fieldset>
+        </div>
+        </div>
       </section>{pendingSidebar}</div>}
-      {page==="月总览" && <div className="planningLayout"><MonthOverview key={monthRefresh} month={month} setMonth={setMonth} openDay={openDay} dropOn={dropOn}>
+      {page==="月总览" && <div className="planningLayout"><MonthOverview key={monthRefresh} month={month} setMonth={setMonth} openDay={openDay} dropOn={dropOn} onGantt={()=>setPage("项目排期")}>
         <TimetableImport key={month} anchor={month===today.slice(0,7)?today:month+"-01"} busy={busy} run={run}
           setNotice={setNotice} onImported={()=>setMonthRefresh(value=>value+1)}/>
       </MonthOverview>{pendingSidebar}</div>}
