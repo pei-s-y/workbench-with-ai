@@ -74,7 +74,7 @@ def build():
 2. 双击桌面的“工作台测试版”。启动窗口会打开系统浏览器；保留窗口，退出窗口时本机服务关闭。
 3. 首次使用为空白数据。请创建项目、上传自己的资料，再使用任务、排期、课表和复盘功能。
 4. 需要 AI 功能时点击启动窗口的“模型设置”，填写服务商的 HTTPS Base URL、模型 ID 和自己的 API Key。
-   可选视觉模型共用该密钥。不提供开发者密钥；AI 调用需要网络，费用由自己的服务商账户承担。
+   可选视觉模型共用该密钥；AI 调用需要联网，费用由自己的服务商账户承担。
 5. 设置保存后服务自动重启。重新点击“打开工作台”获取当前地址，旧浏览器标签可关闭。
 6. 在工作区→AI 助理测试模型连接。AI 功能会把本次操作所需的资料交给你配置的模型服务商。
 '''
@@ -85,6 +85,20 @@ def build():
         destination=PAYLOAD/'skill'/name;destination.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(ROOT/'skill'/name,destination)
     shutil.copytree(ROOT/'skill/references',PAYLOAD/'skill/references')
     (PAYLOAD/'workbench-preview.marker').write_text(VERSION,encoding='ascii')
+    # Keep the standalone Skill and installed Skill identical.
+    with zipfile.ZipFile(OUT/'workbench-planning.zip','w',zipfile.ZIP_DEFLATED) as archive:
+        for source in sorted((PAYLOAD/'skill').rglob('*')):
+            if source.is_file():
+                archive.write(source,'workbench-planning/'+source.relative_to(PAYLOAD/'skill').as_posix())
+    (OUT/'Skill使用说明.md').write_text('''# 个人规划 Skill 使用说明
+
+1. 解压同目录的 `workbench-planning.zip`，得到 `workbench-planning` 文件夹。
+2. 在支持 Skill 的 AI 工具中导入该文件夹，入口为 `SKILL.md`。工具若支持直接导入 ZIP，也可选择原压缩包。
+3. 具体用法见文件夹内的 `QUICKSTART.md`；示例位于 `references/demo.md`。
+4. 从自己的资料、项目目标和可用时间开始，按能力选择、任务预览、确认排期与复盘的顺序使用。
+
+Skill 是规划指引，不是另一个工作台程序；导入后不会自动连接工作台或获取本机文件权限。没有连接工作台时，可先生成建议，再自行核对保存。
+''',encoding='utf-8')
     compile_exe('Launcher.cs',PAYLOAD/'工作台.exe');compile_exe('Uninstaller.cs',PAYLOAD/'卸载.exe')
     inventory=[]
     for path in sorted(PAYLOAD.rglob('*')):
@@ -93,6 +107,10 @@ def build():
         if any(part in ['.git','.codex','.agents','node_modules','data','.local','tests'] for part in path.relative_to(PAYLOAD).parts):raise RuntimeError('Forbidden path '+relative)
         if path.suffix.lower() in ['.db','.sqlite','.sqlite3','.log','.pdb','.map','.java','.cs','.tsx','.ts','.ps1','.bat'] or '.env' in path.name:raise RuntimeError('Forbidden delivery item '+relative)
         raw=path.read_bytes()
+        if relative.startswith(('skill/','docs/')):
+            text=raw.decode('utf-8-sig')
+            if any(word in text for word in ['甲方','乙方','交付','客户','开发方']):
+                raise RuntimeError('Non-personal wording in '+relative)
         if path==PAYLOAD/'app/workbench.jar': inspect_jar(raw,relative)
         else: private_scan(raw,relative)
         inventory.append({'path':relative,'bytes':path.stat().st_size,'sha256':sha(path)})

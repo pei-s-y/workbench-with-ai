@@ -1,5 +1,5 @@
 """Extract the actual EXE, compare its inventory, and launch it with empty data."""
-import hashlib, json, os, pathlib, subprocess, sys, uuid
+import hashlib, json, os, pathlib, subprocess, sys, uuid, zipfile, re
 
 root=pathlib.Path(__file__).resolve().parents[1]
 output=pathlib.Path(sys.argv[1]).resolve()
@@ -23,6 +23,21 @@ assert not (extracted/'docs/产品使用流程说明书.md').exists(),'Removed d
 page=(extracted/'docs/开始使用.html').read_text(encoding='utf-8')
 import html
 assert '<pre>'+html.escape(guide)+'</pre>' in page,'Launcher guide differs from Markdown'
+with zipfile.ZipFile(output/'workbench-planning.zip') as skillzip:
+    expected={ 'workbench-planning/'+path.relative_to(extracted/'skill').as_posix():path
+               for path in (extracted/'skill').rglob('*') if path.is_file() }
+    assert set(skillzip.namelist())==set(expected),'Standalone Skill differs from installed Skill'
+    for name,path in expected.items():
+        raw=skillzip.read(name)
+        assert raw==path.read_bytes(),name
+        text=raw.decode('utf-8-sig')
+        assert not any(word in text+name for word in ['甲方','乙方','交付','客户','开发方']),name
+        for link in re.findall(r'\]\(([^)#]+)(?:#[^)]*)?\)',text):
+            if '://' not in link:assert (path.parent/link).is_file(),(name,link)
+    entry=skillzip.read('workbench-planning/SKILL.md').decode('utf-8-sig').replace('\r\n','\n')
+    assert entry.startswith('---\nname: workbench-planning\n') and 'description:' in entry.split('---',2)[1]
+for path in [output/'测试版使用说明.md',output/'Skill使用说明.md',extracted/'docs/开始使用.html']:
+    assert not any(word in path.read_text(encoding='utf-8-sig') for word in ['甲方','乙方','交付','客户','开发方']),path.name
 env={**os.environ,'WORKBENCH_AI_KEY':'must-not-inherit-test-key','WORKBENCH_AI_MODEL':'must-not-inherit-model',
      'WORKBENCH_AI_BASE_URL':'https://invalid.example/v1','WORKBENCH_FEISHU_APP_SECRET':'must-not-inherit-secret'}
 process=subprocess.run([str(extracted/'工作台.exe'),'--smoke-test',str(userdata)],env=env,timeout=90)
@@ -32,7 +47,7 @@ result=json.loads(resultfile.read_text(encoding='utf-8-sig'))
 assert process.returncode==0 and result['passed'],result
 assert (userdata/'data/workbench.db').exists(),'Fresh database missing'
 assert not (extracted/'data').exists(),'Program directory contains business data'
-evidence={'installerHashVerified':True,'embeddedInventoryVerified':True,'embeddedFiles':len(actual),'guidesContainOnlyInstallationAndStartup':True,
+evidence={'installerHashVerified':True,'embeddedInventoryVerified':True,'embeddedFiles':len(actual),'guidesContainOnlyInstallationAndStartup':True,'standaloneSkillMatchesInstalledSkill':True,'personalWordingChecked':True,
           'includedRuntimeStarts':True,'freshDatabaseCreated':True,'projectsInitiallyEmpty':True,
           'aiInitiallyUnconfigured':True,'developerEnvironmentIgnored':True,'frontendServed':True,
           'method':'Extract actual installer EXE and run its bundled launcher with isolated data; GUI shortcuts and uninstall not automated',
