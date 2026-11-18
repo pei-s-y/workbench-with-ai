@@ -105,6 +105,16 @@ CREATE TABLE IF NOT EXISTS fixed_block (
   CHECK(starts >= 450 AND ends <= 1440 AND starts < ends)
 );
 CREATE INDEX IF NOT EXISTS fixed_block_day ON fixed_block(day);
+CREATE TABLE IF NOT EXISTS fixed_block_origin (
+  block_id INTEGER PRIMARY KEY REFERENCES fixed_block(id) ON DELETE CASCADE,
+  source TEXT NOT NULL CHECK(source IN ('import','manual'))
+);
+CREATE TABLE IF NOT EXISTS schedule_operation_preview (
+  token TEXT PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
 CREATE TABLE IF NOT EXISTS knowledge_turn (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   project_id INTEGER NOT NULL REFERENCES project(id),
@@ -208,4 +218,13 @@ CREATE TABLE IF NOT EXISTS buffer_window (
   day TEXT PRIMARY KEY,
   starts INTEGER NOT NULL,
   ends INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS task_center_layout (
+  view TEXT NOT NULL,
+  project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  task_id TEXT NOT NULL,
+  pending INTEGER NOT NULL,
+  section TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  PRIMARY KEY(view,project_id,task_id,pending)
 );

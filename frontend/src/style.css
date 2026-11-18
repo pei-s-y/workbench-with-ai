@@ -39,6 +39,28 @@ nav button.active{background:#eedfcd;color:#674226;font-weight:700}
 .navBranches summary small{display:inline;margin-left:6px}
 .navBranches details>button{display:block;margin:2px 0 0 12px;border:0;text-align:left;padding:4px 6px;background:transparent;overflow-wrap:anywhere}
 .navBranches details>button.active{background:#eedfcd;color:#674226;font-weight:700}
+.appSidebar{padding:24px 12px;background:#faf7f2}
+.appSidebar .brand{padding:0 8px 25px}
+.appSidebar nav{gap:10px}
+.appSidebar .navGroup{padding-bottom:8px}
+.appSidebar .navGroup>summary{font-size:13px;letter-spacing:.03em;padding:8px 10px;color:#837361}
+.appSidebar .navRow{gap:0;border-radius:10px}
+.appSidebar .navRow.active{background:#eedfcd;box-shadow:inset 3px 0 #a77a50}
+.appSidebar .navRow.active .navLink{color:var(--ink);font-weight:700}
+.appSidebar .navLink{padding:10px;gap:9px;border-radius:10px;align-items:center}
+.appSidebar .navLink>span{display:inline-grid;place-items:center;width:20px;flex:none;color:#917557}
+.appSidebar .navCaret{width:30px;align-items:center;justify-content:center;border-radius:0 10px 10px 0}
+.appSidebar .navCaret>span{display:block;font-size:20px;line-height:1;transition:transform .15s}
+.appSidebar .navCaret[aria-expanded=true]>span{transform:rotate(90deg)}
+.appSidebar .navBranches{margin:3px 0 5px 20px;padding-left:7px;border-left:1px solid #ddcfbd}
+.appSidebar summary,.todayBoard summary,.scheduleRail summary{display:flex;align-items:center;gap:6px;list-style:none}
+.appSidebar summary::-webkit-details-marker,.todayBoard summary::-webkit-details-marker,.scheduleRail summary::-webkit-details-marker{display:none}
+.appSidebar summary::marker,.todayBoard summary::marker,.scheduleRail summary::marker{content:""}
+.appSidebar summary::after,.todayBoard summary::after,.scheduleRail summary::after{content:"›";margin-left:auto;flex:none;width:16px;text-align:center;font-size:20px;line-height:1;color:#9a8168;transition:transform .15s}
+.appSidebar details[open]>summary::after,.todayBoard details[open]>summary::after,.scheduleRail details[open]>summary::after{transform:rotate(90deg)}
+.appSidebar .navBranches details>button{width:calc(100% - 12px);font-size:13px;border-radius:7px;padding:6px 7px;margin-top:3px}
+.appSidebar summary:focus-visible,.todayBoard summary:focus-visible,.scheduleRail summary:focus-visible{outline:2px solid #92653d;outline-offset:2px;border-radius:6px}
+@media(prefers-reduced-motion:reduce){.appSidebar .navCaret>span,.appSidebar summary::after,.todayBoard summary::after,.scheduleRail summary::after{transition:none}}
 .chatComposer{display:grid;gap:8px}
 .chatInputRow{display:flex;align-items:flex-end;gap:8px}
 .chatInputRow textarea{flex:1;min-width:0}
@@ -60,6 +82,24 @@ nav button.active{background:#eedfcd;color:#674226;font-weight:700}
 @keyframes archiveFlashKey{0%{background:#f3e2c8}100%{background:transparent}}
 .archiveFlash{animation:archiveFlashKey 2.8s ease-out}
 .projectLink{border:0;background:transparent;color:var(--ink);padding:0;text-decoration:underline;text-underline-offset:3px}
+.workspaceWithToday{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:18px;align-items:start}
+.workspacePage{min-width:0}
+.scheduleViewTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-bottom:1px solid var(--rule);margin:0 0 18px}
+.scheduleViewTabs button{justify-content:center;text-align:center;border:0;border-bottom:3px solid transparent;border-radius:8px 8px 0 0;background:transparent;padding:11px 6px;color:var(--muted)}
+.scheduleViewTabs button[aria-current=page]{border-bottom-color:#a77a50;background:#f2e9dd;color:var(--ink);font-weight:700}
+.todayBoard{position:sticky;top:0;padding:12px;background:var(--paper);border:1px solid var(--rule);border-radius:12px;max-height:calc(100dvh - 80px)}
+.todayBoardPanel{padding:0;margin:0;border:0}
+.todayBoardPanel>summary{font-weight:700;color:var(--ink)}
+.todayBoard summary{overflow-wrap:anywhere}
+.todayBoard summary small{display:inline;margin-left:4px;color:var(--muted)}
+.todayBoardDate{margin:7px 0;color:var(--muted);font-size:12px}
+.todayBoardOpen{width:100%;font-size:13px;padding:6px}
+.todayBoardGroup{padding:9px 0;margin:9px 0 0}
+.todayBoardProject{padding:7px 0 0 8px;margin:6px 0 0;border:0}
+.todayBoardItem{padding:6px;margin:6px 0 0;background:#faf6ef;border:1px solid var(--rule);border-radius:7px;font-size:13px}
+.todayBoardItem button{font-size:12px;padding:3px 6px;margin-top:5px}
+.todayBoardTask{display:block;width:100%;text-align:left;white-space:normal;padding:6px;margin-top:6px;font-size:12px;background:#eff1e6;border-color:#dce0cf}
+@media(max-width:1250px){.workspaceWithToday{grid-template-columns:minmax(0,1fr)}.todayBoard{position:static;max-height:25rem}}
 .centerPrimary{background:#805333;color:#fff;border-color:#805333}
 .centerPrimary:hover:not(:disabled){background:#6e462c;border-color:#6e462c}
 .centerHeading{justify-content:flex-start;align-items:baseline;margin-bottom:14px}
@@ -82,6 +122,13 @@ nav button.active{background:#eedfcd;color:#674226;font-weight:700}
 .centerViews button{padding:4px 13px;font-size:13px;border-color:transparent;background:transparent}
 .centerViews button[aria-pressed=true]{background:var(--paper);box-shadow:0 0 0 1px var(--rule)}
 .centerGroups{display:grid;gap:14px}
+.centerDragHint{font-size:12px;color:var(--muted);margin:8px 0 14px}
+.centerGroup{border:1px solid transparent;border-radius:10px;padding:8px;transition:background .12s,border-color .12s}
+.centerGroup.centerDropTarget{background:#f3e8d9;border-color:#ba956c;border-style:dashed}
+.centerTask[draggable=true]{cursor:grab}
+.centerTask[draggable=true]:active{cursor:grabbing}
+.centerTask.centerDropBefore{box-shadow:0 -3px 0 #a77a50}
+.centerDropEmpty{padding:16px 10px;text-align:center;border:1px dashed #ddcfbd;border-radius:8px;font-size:12px;color:var(--muted)}
 .centerGroups.board{grid-template-columns:repeat(3,minmax(0,1fr))}
 .centerGroups.quadrants{grid-template-columns:repeat(2,minmax(0,1fr))}
 .centerGroup{min-width:0;display:grid;gap:8px;align-content:start}
@@ -142,6 +189,7 @@ summary{cursor:pointer}.material{white-space:pre-wrap;margin-top:8px}
 .month{display:inline-grid;margin:12px 0 6px}.scheduleField{margin:14px 0 0;padding:0;border:0;min-width:0;overflow:auto;max-height:66vh}
 .scheduleWorkspace{display:grid;grid-template-columns:minmax(160px,205px) minmax(0,1fr);margin-top:14px;align-items:start;border:1px solid var(--rule);border-radius:12px;background:var(--paper)}
 .schedulePane{min-width:0;padding:12px}
+.monthWorkspace{grid-template-columns:minmax(200px,245px) minmax(0,1fr)}
 .scheduleRail{min-width:0;max-height:70vh;overflow:auto;padding:12px;background:#f9f5ef;border-radius:11px 0 0 11px}
 .scheduleRail h3{margin-bottom:8px;font-size:15px;overflow-wrap:anywhere}
 .scheduleMonthControl,.scheduleFilters{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:10px}
@@ -152,6 +200,21 @@ summary{cursor:pointer}.material{white-space:pre-wrap;margin-top:8px}
 .monthProjectCard>summary,.stageGroup>summary{font-weight:700;overflow-wrap:anywhere}
 .monthProjectCard>summary small{display:inline-block;margin-left:5px}
 .basketTasks{margin-top:8px}
+.basketHint{font-size:12px;color:var(--muted);margin:8px 0 12px}
+.basketProgress{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:9px}
+.basketProgress progress{width:90px;height:6px;accent-color:#a77a50}
+.basketPending,.basketCompleted{margin-top:10px;padding:8px 0 0;border-top:1px solid var(--rule)}
+.basketPending>summary,.basketCompleted>summary{font-size:13px;color:var(--ink)}
+.pendingChip{border-style:dashed;background:#f4eee4;color:var(--ink)}
+.assistantActionCards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.assistantActionCards>button{text-align:left;padding:14px;background:var(--paper);border-radius:12px}
+.assistantActionCards strong{color:var(--ink);display:block;margin-bottom:5px}
+.assistantInputCard{background:#fcf8f1;border:1px dashed #c7ad90;border-radius:12px;padding:14px;margin-bottom:16px}
+.assistantPrompts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.assistantPrompts button{font-size:12px;padding:5px 8px;border-radius:16px;background:#f2e9dd}
+.assistantContext{padding:10px;border:1px solid var(--rule);border-radius:8px;background:#faf7f1}
+.assistantContext>summary{font-weight:700;color:var(--ink)}
+@media(max-width:1050px){.assistantActionCards{grid-template-columns:minmax(0,1fr)}}
 .monthProjectCard .basketCard>summary{color:var(--ink);background:#f6efe6;border-color:var(--rule);font-size:13px}
 .stageLane{width:100%;display:flex;justify-content:space-between;align-items:center;gap:5px;margin-top:6px;text-align:left;font-size:13px;padding:6px 7px;background:var(--stage-background);color:var(--stage-ink);border-color:var(--stage-border)}
 .stageLane span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -227,6 +290,10 @@ summary{cursor:pointer}.material{white-space:pre-wrap;margin-top:8px}
 .viewToggle button{border-color:transparent;background:transparent}
 .viewToggle button[aria-pressed=true],.viewToggle button[aria-current=page]{background:var(--paper);box-shadow:0 0 0 1px var(--rule)}
 .workflowSteps{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.capabilityTrace{margin:14px 0;padding:12px;border:1px solid var(--rule);border-radius:10px;background:#fcf8f1;overflow:auto}
+.capabilityTrace table{width:100%;min-width:650px;border-collapse:collapse;font-size:13px}
+.capabilityTrace th,.capabilityTrace td{text-align:left;vertical-align:top;border-bottom:1px solid var(--rule);padding:9px;overflow-wrap:anywhere}
+.capabilityTrace th{color:var(--ink);background:#f2e9dd}
 .workflowSteps button{text-align:left;min-height:52px}
 .workflowSteps button[aria-pressed=true]{background:#eedfcd;border-color:#c7a784;color:#674226}
 .workflowContent{display:grid;gap:12px;margin-top:17px}
@@ -303,4 +370,63 @@ summary{cursor:pointer}.material{white-space:pre-wrap;margin-top:8px}
 .pomodoroLog{display:grid;gap:9px;justify-items:start;margin:0;width:100%}
 .pomodoroLog p{margin:0}
 .pomodoroSettings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.referencePlanning{grid-template-columns:minmax(0,1fr);grid-template-areas:"pool" "content";gap:12px}
+.referencePlanning>.card{grid-area:content;margin-top:0}
+.referencePlanning:not(:has(>.planningPoolDrawer)){grid-template-areas:"content"}
+.planningPoolDrawer{grid-area:pool;justify-self:end;align-self:start;margin:0;padding:0;border:1px solid var(--rule);border-radius:10px;background:var(--paper)}
+.planningPoolDrawer>summary{display:flex;align-items:center;gap:8px;list-style:none;padding:9px 13px;font-size:13px;color:var(--ink)}
+.planningPoolDrawer>summary::-webkit-details-marker{display:none}
+.planningPoolDrawer>summary::after{content:"›";margin-left:auto;font-size:19px;line-height:1}
+.planningPoolDrawer[open]>summary::after{transform:rotate(90deg)}
+.planningPoolDrawer>summary small{font-size:11px}
+.planningPoolDrawer[open]{justify-self:stretch;position:sticky;top:12px;max-height:calc(100dvh - 110px);overflow:auto}
+.planningPoolDrawer .card{border:0;border-top:1px solid var(--rule);border-radius:0;margin:0;padding:13px;box-shadow:none}
+.referencePlanning:has(>.planningPoolDrawer[open]){grid-template-columns:minmax(0,1fr) 255px;grid-template-areas:"content pool"}
+.referencePlanning>.card>.sectionHead{gap:12px;padding-bottom:14px;border-bottom:1px solid var(--rule);margin-bottom:14px}
+.referencePlanning .sectionHead h2{font-size:19px}
+.referencePlanning .scheduleWorkspace{grid-template-columns:minmax(195px,245px) minmax(0,1fr);gap:0;overflow:hidden;border-radius:12px}
+.referencePlanning .scheduleRail{border-right:1px solid var(--rule);border-bottom:0;padding:16px 13px;background:#faf7f1}
+.railEyebrow{display:block;color:#9a8168;font-size:11px;letter-spacing:.08em;margin-bottom:4px}
+.railDescription{font-size:12px;color:var(--muted);margin:5px 0 14px;line-height:1.6}
+.referencePlanning .schedulePane{padding:16px;min-width:0}
+.referencePlanning .scheduleMonthControl{gap:6px;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--rule)}
+.referencePlanning .scheduleMonthControl input{font-weight:700;border-color:transparent;background:transparent;color:var(--ink)}
+.referencePlanning .scheduleMonthControl button{min-width:31px;border-radius:7px;background:#faf6f0}
+.referencePlanning .monthProjectCard{padding:12px;margin-top:12px;border-radius:11px;box-shadow:0 2px 6px #68452805}
+.projectCardHeading{display:grid;gap:6px;min-width:0;flex:1}
+.projectCardHeading>.centerCategory{justify-self:start;font-size:10px;font-weight:400;line-height:1.5;padding:2px 7px}
+.projectCardHeading>strong{font-size:14px;line-height:1.65;color:#493a2d}
+.projectCardHeading>small{margin-left:0;font-size:11px}
+.referencePlanning .monthProjectCard>summary{align-items:flex-start;gap:7px}
+.referencePlanning .monthProjectCard>summary::after{margin-top:4px}
+.referencePlanning .stageChips{gap:7px;padding-top:10px}
+.referencePlanning .stageChip{padding:6px 8px;border-radius:7px;line-height:1.5;box-shadow:0 1px 2px #68452805}
+.referencePlanning .stageChip small{font-size:10px;color:inherit;opacity:.8}
+.referencePlanning .basketCard>summary{padding:7px 8px;background:#f5eee3}
+.referencePlanning .stageGroup{padding:8px;margin-top:12px;border-color:#e8ded0;background:#fffdf9}
+.referencePlanning .stageLane{padding:8px 9px;border-radius:7px;line-height:1.4}
+.referencePlanning .calendar{border-radius:10px;overflow:hidden;border:1px solid var(--rule)}
+.referencePlanning .weekHeader{background:#f7f2ea;font-size:12px;font-weight:700}
+.referencePlanning .weekHeader span{padding:10px 4px}
+.referencePlanning .calendarWeek{min-height:125px}
+.referencePlanning .calendarDate{font-size:12px;min-width:26px;min-height:26px;border-radius:7px;background:transparent}
+.referencePlanning .calendarDate.today{background:#805333;color:#fff}
+.referencePlanning .calendarBar{font-size:11px;border-radius:5px;line-height:1.5;padding:3px 7px}
+.ganttTreeControls{gap:5px;margin:0 0 9px}
+.ganttTreeControls button{padding:4px 8px;font-size:12px;border-radius:6px}
+.referencePlanning .scheduleField{margin-top:10px}
+.assistantWorkspace .knowledgeChat{padding:22px;border-radius:14px}
+.assistantWorkspace .assistantInputCard{padding:18px;background:#fcf9f4;border-style:solid;border-color:#e5d7c5;box-shadow:0 3px 10px #68452805}
+.assistantWorkspace .chatInputRow{align-items:stretch;gap:10px}
+.assistantWorkspace .chatInputRow textarea{min-height:90px;border-color:transparent;background:#fffdf9;padding:13px;line-height:1.7}
+.assistantWorkspace .chatInputRow>.primary{align-self:flex-end;padding:9px 16px}
+.assistantWorkspace .chatPlus{align-self:flex-end}
+.assistantWorkspace .assistantPrompts{gap:7px;margin-bottom:12px}
+.assistantWorkspace .assistantActionCards{gap:14px}
+.assistantWorkspace .assistantActionCards>button{padding:18px;border-radius:12px;min-height:100px;box-shadow:0 2px 7px #68452805}
+.assistantWorkspace .assistantActionCards>button:hover:not(:disabled){background:#fbf5ec;border-color:#c7ad90}
+.assistantWorkspace .assistantActionCards strong{font-size:15px;margin-bottom:8px}
+.assistantWorkspace .assistantContext{background:#faf7f2;padding:11px 13px}
+@media(max-width:1100px){.referencePlanning:has(>.planningPoolDrawer[open]){grid-template-columns:minmax(0,1fr);grid-template-areas:"pool" "content"}.planningPoolDrawer[open]{position:static;max-height:24rem}.referencePlanning .scheduleWorkspace{grid-template-columns:minmax(175px,215px) minmax(0,1fr)}}
+@media(max-width:900px){.referencePlanning .scheduleWorkspace{grid-template-columns:minmax(0,1fr)}.referencePlanning .scheduleRail{max-height:20rem;border-right:0;border-bottom:1px solid var(--rule);border-radius:11px 11px 0 0}.referencePlanning .schedulePane{padding:10px}.referencePlanning .calendarWeek{min-height:100px}.assistantWorkspace .knowledgeChat{padding:14px}}
 @media(max-width:800px){.shell{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)} aside{padding:12px;max-height:45vh;border-right:0;border-bottom:1px solid var(--rule)}.brand{padding-bottom:10px}nav{display:flex;flex-wrap:wrap}main{padding:20px 12px}.two,.dayGrid{grid-template-columns:1fr}}

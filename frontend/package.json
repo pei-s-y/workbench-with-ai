@@ -2,7 +2,7 @@
   "name": "t2-workbench",
   "private": true,
   "type": "module",
-  "scripts": {"build": "tsc --noEmit && vite build", "dev": "vite"},
+  "scripts": {"build": "tsc --noEmit && vite build", "dev": "vite", "test:pomodoro": "node tests/pomodoro.test.cjs", "test:tasks": "node tests/task-management.test.cjs", "test:arrangement": "node tests/day-arrangement.test.cjs"},
   "dependencies": {"react": "19.1.1", "react-dom": "19.1.1"},
   "devDependencies": {"@types/react": "19.1.10", "@types/react-dom": "19.1.7", "typescript": "5.9.2", "vite": "7.1.5"}
 }

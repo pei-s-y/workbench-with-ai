@@ -1,5 +1,6 @@
 .local/
 data/
+delivery/
 **/target/
 **/dist/
 **/node_modules/
