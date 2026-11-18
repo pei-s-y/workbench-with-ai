@@ -24,7 +24,7 @@ const estimateText=(item:AiArrangePreview)=>item.estimatedMinutes==null?
 type ScheduleItem={title:string;weekday:number;start?:number;end?:number;
   firstPeriod?:number;lastPeriod?:number;firstWeek?:number;lastWeek?:number};
 type MonthTask = Pick<DayTask, "project_id" | "id" | "title" | "category" | "project_title"> & {starts: string; ends: string; parent_id: string | null};
-type Page = "任务中心" | "临时收集" | "知识库" | "AI 助理" | "AI 拆解" | "待分配池" | "项目排期" | "月总览" | "今日时间表" | "番茄钟" | "项目风险" | "复盘";
+type Page = "任务中心" | "新建项目" | "临时收集" | "知识库" | "AI 助理" | "AI 拆解" | "待分配池" | "项目排期" | "月总览" | "今日时间表" | "番茄钟" | "项目风险" | "复盘";
 type PlanItem = {title: string; day: string | null;start?:number;end?:number;sourceId?:number;evidence?:string;deadline?:string};
 type SearchResult = {summary:string; engine?:string; sources:{title:string;url:string;snippet?:string}[]};
 type RulePreview = {summary:string;deadline?:string;deadlineEvidence?:string};
@@ -145,6 +145,15 @@ function KnowledgeChat({detail,busy,run,saved,notify,dirty,openDraft,openMonth}:
   const [error,setError]=useState("");
   const [latestSources,setLatestSources]=useState<string[]>([]);
   const [historyOpen,setHistoryOpen]=useState(false);
+  const [attachment,setAttachment]=useState<{kind:"file"|"image";file:File}>();
+  const [plusOpen,setPlusOpen]=useState(false);
+  const filePick=useRef<HTMLInputElement>(null);
+  const imagePick=useRef<HTMLInputElement>(null);
+  function pickAttachment(kind:"file"|"image",file:File|undefined) {
+    if(!file)return;
+    if(file.size>4*1024*1024){notify("附件不能超过 4 MB。");return;}
+    setAttachment({kind,file});
+  }
   const path="/projects/"+detail.project.id;
   function previewRows(parentId:string|null):React.ReactNode {
     return proposal?.tasks?.filter(task=>task.parentId===parentId).map(task=><li key={task.id}>
@@ -266,8 +275,10 @@ function KnowledgeChat({detail,busy,run,saved,notify,dirty,openDraft,openMonth}:
       const form=event.currentTarget;
       const data=new FormData(form);
       if(!data.get("materialId"))data.delete("materialId");
-      const attachment=data.get("file");
-      if(attachment instanceof File && !attachment.size)data.delete("file");
+      if(attachment){
+        if(attachment.file.size>4*1024*1024){notify("附件不能超过 4 MB。");return;}
+        data.set("file",attachment.file);
+      } else data.delete("file");
       data.set("assistant","true");
       void run(async()=>{
         const result=await api<ChatResult>(path+"/knowledge-chat","POST",data);
@@ -278,18 +289,43 @@ function KnowledgeChat({detail,busy,run,saved,notify,dirty,openDraft,openMonth}:
         setArrangement(result.arrangement);
         setDayPlan(result.dayPlan);
         form.reset();
+        setAttachment(undefined);setPlusOpen(false);
       });
     }}>
-      <label>问题<textarea name="question" rows={2} required maxLength={3000} disabled={busy}
-        placeholder="例如：查一下当前项目有哪些待办，帮我重新安排接下来的日期"/></label>
       <div className="workflowSources">
         <label>选择项目资料（可选）<select name="materialId" disabled={busy}><option value="">不指定资料</option>
           {detail.materials.filter(item=>!item.stale).map(item=><option value={item.id} key={item.id}>{item.title}</option>)}
         </select></label>
-        <label>文件或照片（可选，≤ 4 MB）<input type="file" name="file" disabled={busy} accept=".txt,.md,.csv,.pdf,.docx,.png,.jpg,.jpeg"/></label>
       </div>
-      <p className="muted">发送后，选中的正文或附件会交给已配置的模型处理。照片需要模型支持图片输入。</p>
-      <button className="primary" disabled={busy}>发送</button>
+      <div className="chatComposer">
+        {attachment && <div className="chatAttachment">
+          <span aria-hidden="true">{attachment.kind==="image"?"🖼":"📄"}</span>
+          <strong>{attachment.file.name}</strong>
+          <small>{Math.max(1,Math.round(attachment.file.size/1024))} KB</small>
+          <button type="button" aria-label={"移除附件 "+attachment.file.name} disabled={busy}
+            onClick={()=>setAttachment(undefined)}>×</button>
+        </div>}
+        <div className="chatInputRow">
+          <div className="chatPlus">
+            <button type="button" className="chatPlusButton" aria-haspopup="menu" aria-expanded={plusOpen}
+              aria-label="添加附件" disabled={busy} onClick={()=>setPlusOpen(open=>!open)}>＋</button>
+            {plusOpen && <div className="chatPlusMenu" role="menu">
+              <button type="button" role="menuitem" disabled={busy}
+                onClick={()=>{setPlusOpen(false);filePick.current?.click();}}>上传文件</button>
+              <button type="button" role="menuitem" disabled={busy}
+                onClick={()=>{setPlusOpen(false);imagePick.current?.click();}}>上传图片</button>
+            </div>}
+          </div>
+          <textarea name="question" rows={2} required maxLength={3000} disabled={busy}
+            placeholder="例如：查一下当前项目有哪些待办，帮我重新安排接下来的日期"/>
+          <button className="primary" disabled={busy}>发送</button>
+        </div>
+        <p className="muted">发送后，选中的正文或附件会交给已配置的模型处理。照片需要模型支持图片输入。</p>
+        <input ref={filePick} type="file" hidden disabled={busy} accept=".txt,.md,.csv,.pdf,.docx"
+          onChange={e=>{pickAttachment("file",e.target.files?.[0]);e.target.value="";}}/>
+        <input ref={imagePick} type="file" hidden disabled={busy} accept=".png,.jpg,.jpeg"
+          onChange={e=>{pickAttachment("image",e.target.files?.[0]);e.target.value="";}}/>
+      </div>
     </form>
   </section>;
 }
@@ -389,12 +425,35 @@ const workflowSteps: {key:WorkflowStep;title:string}[] = [
   {key:"tasks",title:"拆解子任务"}, {key:"schedule",title:"确认月调度"}
 ];
 const workspaceNav: {title:string; pages:Page[]}[] = [
-  {title:"工作区",pages:["任务中心"]},
+  {title:"工作区",pages:["任务中心","新建项目"]},
   {title:"项目与资料",pages:["临时收集","知识库","AI 助理","AI 拆解"]},
   {title:"任务看板",pages:["今日时间表","番茄钟","月总览","项目排期","待分配池"]},
   {title:"检查进度",pages:["项目风险","复盘"]}
 ];
 const projectCategories=["课程","竞赛","考研","副业","学校作业"];
+const navIcons:Record<Page,string>={"任务中心":"☷","新建项目":"⊕","临时收集":"⊞","知识库":"▤","AI 助理":"◇","AI 拆解":"✧","待分配池":"▧","项目排期":"▥","月总览":"▦","今日时间表":"◷","番茄钟":"◔","项目风险":"⚑","复盘":"↺"};
+const expandablePages:Page[]=["临时收集","知识库","AI 助理","AI 拆解","项目风险","复盘"];
+
+function NavCategoryTree({projects,activeProjectId,busy,onOpen,onOpenAll,allActive}: {
+  projects:Project[];activeProjectId?:number;busy:boolean;onOpen:(id:number)=>void;
+  onOpenAll?:()=>void;allActive?:boolean;
+}) {
+  return <>
+    {onOpenAll && <button type="button" className={"navAll"+(allActive?" active":"")} disabled={busy} onClick={onOpenAll}>
+      <span aria-hidden="true">◎</span>所有项目</button>}
+    {[...new Set([...projectCategories,...projects.map(item=>item.category)])].map(category=>{
+    const children=projects.filter(item=>item.category===category);
+    return <details key={category} open={children.some(item=>item.id===activeProjectId)||undefined}>
+      <summary>{category}<small>{children.length}</small></summary>
+      {children.length ? children.map(item=><button key={item.id} type="button"
+        className={item.id===activeProjectId?"active":""}
+        aria-current={item.id===activeProjectId?"true":undefined} disabled={busy}
+        onClick={()=>onOpen(item.id)}>{item.title}</button>)
+        : <small>暂无项目</small>}
+    </details>;
+  })}
+  </>;
+}
 
 function NewProject({busy,dirty,run,onCreated}: {
   busy:boolean; dirty:boolean; run:(action:()=>Promise<void>)=>Promise<void>; onCreated:(id:number)=>Promise<void>;
@@ -577,7 +636,7 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
   const [example,setExample]=useState("");
   const [query,setQuery]=useState(detail.project.title);
   const [track,setTrack]=useState("");
-  const [capability,setCapability]=useState({skills:"",evidence:"",gaps:"",dailyMinutes:90,selected:[] as string[],answers:[] as AbilityAnswer[]});
+  const [capability,setCapability]=useState({skills:"",evidence:"",gaps:"",dailyMinutesMin:30,dailyMinutesMax:90,selected:[] as string[],answers:[] as AbilityAnswer[]});
   const [options,setOptions]=useState<string[]>([]);
   const [questions,setQuestions]=useState<string[]>([]);
   const [choices,setChoices]=useState<Partial<Record<number,AbilityAnswer["choice"]>>>({});
@@ -586,7 +645,12 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
   const [profileReady,setProfileReady]=useState(false);
   useEffect(()=>{let active=true;
     api<typeof capability>("/projects/"+detail.project.id+"/capability").then(data=>{
-      if(active){if(data.dailyMinutes)setCapability({...data,answers:data.answers ?? []});setProfileReady(true);}
+      if(active){
+        const legacy=(data as {dailyMinutes?:number}).dailyMinutes;
+        if(data.dailyMinutesMin!=null || data.dailyMinutesMax!=null || legacy!=null)
+          setCapability({...data,dailyMinutesMin:data.dailyMinutesMin ?? legacy ?? 30,
+            dailyMinutesMax:data.dailyMinutesMax ?? legacy ?? 90,answers:data.answers ?? []});
+        setProfileReady(true);}
     }).catch(error=>{if(active)notify(error.message);});
     return ()=>{active=false;};
   },[detail.project.id]);
@@ -594,7 +658,8 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
   const docs=detail.materials.filter(item=>!item.workflow_step);
   const base="/projects/"+detail.project.id+"/workflow/"+step;
   const goalMissing=step==="gap" && !activeGoal;
-  const budgetValid=Number.isInteger(capability.dailyMinutes) && capability.dailyMinutes>=15 && capability.dailyMinutes<=480;
+  const budgetValid=[capability.dailyMinutesMin,capability.dailyMinutesMax].every(value=>Number.isInteger(value) && value>=15 && value<=480)
+    && capability.dailyMinutesMin<=capability.dailyMinutesMax;
   const allAnswered=questions.length>0 && questions.every((_,index)=>choices[index]);
   function resetGap(){
     if(step!=="gap")return;
@@ -673,11 +738,14 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
         <option value="">暂不使用对标资料</option>
         {docs.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
       </select></label>}
-      {step==="gap" && <label>每日可投入分钟<input type="number" min={15} max={480} value={capability.dailyMinutes}
-        disabled={busy || !profileReady} onChange={e=>{setCapability({...capability,dailyMinutes:Number(e.target.value)});setAnswered(false);setOptions([]);}}/></label>}
+      {step==="gap" && <label>每日最少投入（分钟）<input type="number" min={15} max={480} value={capability.dailyMinutesMin}
+        disabled={busy || !profileReady} onChange={e=>{setCapability({...capability,dailyMinutesMin:Number(e.target.value)});setAnswered(false);setOptions([]);}}/></label>}
+      {step==="gap" && <label>每日最多投入（分钟）<input type="number" min={15} max={480} value={capability.dailyMinutesMax}
+        disabled={busy || !profileReady} onChange={e=>{setCapability({...capability,dailyMinutesMax:Number(e.target.value)});setAnswered(false);setOptions([]);}}/></label>}
       <button disabled={busy || !source || goalMissing || source===example || (step==="gap" && (!profileReady || !budgetValid))} onClick={()=>void run(async()=>{
         const result=await api<RulePreview & {questions?:string[]}>(base+"/preview","POST",{
-          materialId:Number(source),exampleId:example?Number(example):null,dailyMinutes:step==="gap"?capability.dailyMinutes:undefined
+          materialId:Number(source),exampleId:example?Number(example):null,
+          dailyMinutesMin:step==="gap"?capability.dailyMinutesMin:undefined,dailyMinutesMax:step==="gap"?capability.dailyMinutesMax:undefined
         });
         setBody(result.summary);
         if(step==="gap"){
@@ -705,7 +773,8 @@ function WorkflowReview({step,detail,busy,run,saved,notify}: {
       <button disabled={busy || !allAnswered || !budgetValid || goalMissing} onClick={()=>void run(async()=>{
         const answers=questions.map((question,index)=>({question,choice:choices[index]!}));
         const result=await api<RulePreview & {options?:string[]}>(base+"/preview","POST",{
-          materialId:Number(source),exampleId:example?Number(example):null,dailyMinutes:capability.dailyMinutes,answers
+          materialId:Number(source),exampleId:example?Number(example):null,
+          dailyMinutesMin:capability.dailyMinutesMin,dailyMinutesMax:capability.dailyMinutesMax,answers
         });
         setBody(result.summary);setOptions(result.options ?? []);setAnswered(true);
         setCapability(current=>({...current,answers,selected:[]}));
@@ -1114,7 +1183,7 @@ function MaterialArchive({detail,busy,run,saved}: {
       <summary {...dropTarget(topic,"")}>{topic || "未分主题"}</summary>
       {[...kinds].map(([kind,materials])=><details key={kind} open={kinds.size===1 || undefined}>
         <summary {...dropTarget(topic,kind)}>{kind || "未分类型"} · {materials.length} 份</summary>
-        {materials.map(item=><details key={item.id}>
+        {materials.map(item=><details key={item.id} data-material-id={item.id}>
           <summary draggable={!busy} className="archiveDrag"
             onDragStart={event=>{
               event.dataTransfer.effectAllowed="move";
@@ -1750,9 +1819,14 @@ function MonthOverview({month, setMonth, openDay, dropOn,children,onGantt}: {
   </section>;
 }
 
-function ProjectRisks({project,tasks,progress,openDay}: {project?:Project;tasks:Task[];progress:Progress[];openDay:(day:string)=>void}) {
+function ProjectRisks({project,tasks,progress,openDay,allMode,onAllModeChange}: {project?:Project;tasks:Task[];progress:Progress[];openDay:(day:string)=>void;
+  allMode?:boolean;onAllModeChange?:(value:boolean)=>void}) {
   const [poolRisks,setPoolRisks]=useState<PendingItem[]>([]);
   const [poolError,setPoolError]=useState("");
+  const [reference,setReference] = useState(today);
+  const [scope,setScopeValue] = useState<"project"|"all">(allMode?"all":"project");
+  useEffect(()=>{setScopeValue(allMode?"all":"project");},[allMode]);
+  function setScope(next:"project"|"all"){setScopeValue(next);onAllModeChange?.(next==="all");}
   useEffect(()=>{
     if(!project)return;
     let active=true;
@@ -1761,7 +1835,14 @@ function ProjectRisks({project,tasks,progress,openDay}: {project?:Project;tasks:
       .catch(error=>{if(active)setPoolError(error.message);});
     return ()=>{active=false;};
   },[project?.id]);
-  const [reference,setReference] = useState(today);
+  const [center,setCenter]=useState<CenterTask[]>();
+  useEffect(()=>{
+    if(scope!=="all")return;
+    let active=true;
+    api<CenterTask[]>("/task-center").then(rows=>{if(active)setCenter(rows);})
+      .catch(error=>{if(active)setPoolError(error.message);});
+    return ()=>{active=false;};
+  },[scope]);
   const [windowMode,setWindowMode] = useState("3");
   const [customDays,setCustomDays] = useState("14");
   const [branch,setBranch] = useState("");
@@ -1783,38 +1864,53 @@ function ProjectRisks({project,tasks,progress,openDay}: {project?:Project;tasks:
   const risks = tasks.filter(task=>task.parentId!==null && !parents.has(task.id) && !complete.has(task.id)
       && (!selected || selected.has(task.id)))
     .map(task=>({task, remaining:delta(reference,task.deadline ?? task.ends)}))
-    .filter(({remaining})=>windowMode==="overdue"?remaining<0:validWindow && remaining>=0 && remaining<=windowDays)
+    .filter(({remaining})=>windowMode==="overdue"?remaining<0
+      :windowMode==="all"?true
+      :validWindow && remaining>=0 && remaining<=windowDays)
     .sort((a,b)=>a.remaining-b.remaining);
   const groups=new Map<string,typeof risks>();
   for(const risk of risks) {
     const root=ancestry(risk.task)[0];
     groups.set(root.id,[...(groups.get(root.id) ?? []),risk]);
   }
+  const allRows = scope==="all" ? (center ?? []).filter(row=>!row.pending && row.status!=="done" && (row.deadline ?? row.ends))
+    .map(row=>({row,remaining:delta(reference,(row.deadline ?? row.ends)!)}))
+    .filter(({remaining})=>windowMode==="overdue"?remaining<0
+      :windowMode==="all"?true
+      :validWindow && remaining>=0 && remaining<=windowDays)
+    .sort((a,b)=>a.remaining-b.remaining) : [];
+  const projectGroups=new Map<number,typeof allRows>();
+  for(const entry of allRows)
+    projectGroups.set(entry.row.project_id,[...(projectGroups.get(entry.row.project_id) ?? []),entry]);
   return <section className="card">
     <div className="sectionHead">
-      <div><h2>{project?.title ?? "项目风险"}</h2><p className="muted">优先按任务截止日筛选，未填时按计划结束日。</p></div>
+      <div><h2>{scope==="all"?"所有项目 · 风险":project?.title ?? "项目风险"}</h2><p className="muted">优先按任务截止日筛选，未填时按计划结束日。</p></div>
       <div className="actions">
+        <label>项目范围<select value={scope} onChange={e=>setScope(e.target.value==="all"?"all":"project")}>
+          <option value="project">当前项目</option><option value="all">所有项目</option>
+        </select></label>
         <label>基准日期<input type="date" value={reference} onChange={e=>{if(e.target.value)setReference(e.target.value);}} /></label>
         <label>截止范围<select value={windowMode} onChange={e=>setWindowMode(e.target.value)}>
           <option value="3">未来 3 天</option><option value="7">未来 7 天</option>
           <option value="custom">自定义天数</option><option value="overdue">已逾期</option>
+          <option value="all">所有事项</option>
         </select></label>
         {windowMode==="custom" && <label>未来天数<input type="number" min={1} max={365} step={1} required
           value={customDays} onChange={e=>setCustomDays(e.target.value)} /></label>}
-        <label>作业范围<select value={selected?branch:""} onChange={e=>setBranch(e.target.value)}>
+        {scope==="project" && <label>作业范围<select value={selected?branch:""} onChange={e=>setBranch(e.target.value)}>
           <option value="">全部作业</option>
           {tasks.filter(task=>parents.has(task.id)).map(task=><option key={task.id} value={task.id}>
             {ancestry(task).map(item=>item.title).join(" / ")}
           </option>)}
-        </select></label>
+        </select></label>}
       </div>
     </div>
     {poolError && <p className="alert">{poolError}</p>}
-    {poolRisks.length>0 && <details open><summary>超过 3 天未分配 · {poolRisks.length} 项</summary>
+    {scope==="project" && poolRisks.length>0 && <details open><summary>超过 3 天未分配 · {poolRisks.length} 项</summary>
       <ul>{poolRisks.map(item=><li key={item.id}>{item.title} · 截止 {item.deadline}</li>)}</ul>
     </details>}
     {!validWindow && <p className="alert" role="alert">请输入 1–365 之间的整数天数。</p>}
-    {[...groups].map(([root,items])=><details key={root} open={groups.size===1 || undefined}>
+    {scope==="project" && [...groups].map(([root,items])=><details key={root} open={groups.size===1 || undefined}>
       <summary>{records.get(root)?.title} · {items.length} 项</summary>
       {items.map(({task,remaining})=><div className="riskRow" key={task.id}>
         <div><small>{ancestry(task).slice(1,-1).map(item=>item.title).join(" / ")}</small><strong>{task.title}</strong></div>
@@ -1825,7 +1921,20 @@ function ProjectRisks({project,tasks,progress,openDay}: {project?:Project;tasks:
           <button onClick={()=>openDay(task.ends)}>查看计划</button></div>
       </div>)}
     </details>)}
-    {validWindow && !risks.length && <p className="empty">{project?"所选范围内没有符合条件的子任务。":"请先创建或选择项目。"}</p>}
+    {scope==="all" && !center && <p className="muted">正在读取所有项目的任务…</p>}
+    {scope==="all" && [...projectGroups].map(([pid,items])=><details key={pid} open={projectGroups.size<=3 || undefined}>
+      <summary>{items[0].row.project_title} · {items.length} 项</summary>
+      {items.map(({row,remaining})=><div className="riskRow" key={row.project_id+":"+row.id}>
+        <div><small>{row.category}</small><strong>{row.title}</strong></div>
+        <span className={remaining<=3?"urgent":"muted"}>
+          {remaining<0?"逾期 "+(-remaining)+" 天":remaining===0?"今天截止":"剩余 "+remaining+" 天"}
+        </span>
+        <div><small>{row.deadline?"截止 "+row.deadline:"计划结束 "+row.ends}</small>
+          <button onClick={()=>openDay(row.ends ?? row.deadline ?? today)}>查看计划</button></div>
+      </div>)}
+    </details>)}
+    {validWindow && scope==="project" && !risks.length && <p className="empty">{project?"所选范围内没有符合条件的子任务。":"请先创建或选择项目。"}</p>}
+    {validWindow && scope==="all" && center && !allRows.length && <p className="empty">所有项目在所选范围内都没有未完成的末级任务。</p>}
   </section>;
 }
 
@@ -1889,15 +1998,18 @@ function FileRewrite({path,fileId,busy,run,saved}: {
 
 type DailyReview={day:string;summary:string;sections:{question:string;answer:string}[]};
 
-function Review({detail,busy,run,onSaved}: {
+function Review({detail,busy,run,onSaved,allMode,onAllModeChange}: {
   detail?:Detail;busy:boolean;run:(action:()=>Promise<void>)=>Promise<void>;onSaved:(data:Detail)=>void;
+  allMode?:boolean;onAllModeChange?:(value:boolean)=>void;
 }) {
   const [date,setDate]=useState(today);
   const [notes,setNotes]=useState("");
   const [review,setReview]=useState<DailyReview>();
   const [logs,setLogs]=useState<{task_id:string;title:string;day:string;kind:string;minutes:number}[]>([]);
   const [trendKind,setTrendKind]=useState("");
-  const [trendScope,setTrendScope]=useState("project");
+  const [trendScope,setTrendScopeValue]=useState(allMode?"all":"project");
+  useEffect(()=>{setTrendScopeValue(allMode?"all":"project");},[allMode]);
+  function setTrendScope(next:string){setTrendScopeValue(next);onAllModeChange?.(next==="all");}
   const [categoryLogs,setCategoryLogs]=useState<{day:string;kind:string;minutes:number;entries:number}[]>([]);
   const [logError,setLogError]=useState("");
   const path="/projects/"+detail?.project.id;
@@ -1915,13 +2027,20 @@ function Review({detail,busy,run,onSaved}: {
       .catch(error=>{if(active)setLogError(error.message);});
     return ()=>{active=false;};
   },[path,trendScope,logs]);
+  useEffect(()=>{
+    if(!detail || trendScope!=="all")return;
+    let active=true;
+    api<typeof categoryLogs>("/time-log").then(rows=>{if(active)setCategoryLogs(rows);})
+      .catch(error=>{if(active)setLogError(error.message);});
+    return ()=>{active=false;};
+  },[trendScope,Boolean(detail),logs]);
   const progress=new Map(detail?.progress.map(item=>[item.task_id,item]));
   const parents=new Set(detail?.official.map(item=>item.parentId));
   const tasks=(detail?.official ?? []).filter(task=>task.parentId!==null && !parents.has(task.id));
   const completed=tasks.filter(task=>progress.get(task.id)?.status==="done").length;
   const actual=tasks.reduce((sum,task)=>sum+(progress.get(task.id)?.actual_minutes ?? 0),0);
   const totals=new Map<string,number>();
-  const trendRows=trendScope==="category"?categoryLogs:logs;
+  const trendRows=trendScope==="project"?logs:categoryLogs;
   for(const log of trendRows.filter(item=>!trendKind || item.kind===trendKind)) {
     totals.set(log.day,(totals.get(log.day) ?? 0)+log.minutes);
   }
@@ -2000,6 +2119,7 @@ function Review({detail,busy,run,onSaved}: {
         <label>统计范围<select value={trendScope} onChange={e=>{setTrendScope(e.target.value);setTrendKind("");}}>
           <option value="project">当前项目</option>
           <option value="category">同类项目 · 最近 30 天</option>
+          <option value="all">所有项目 · 最近 30 天</option>
         </select></label>
         <label>任务类型<select value={trendKind} onChange={e=>setTrendKind(e.target.value)}>
           <option value="">全部类型</option>{[...new Set(trendRows.map(item=>item.kind))].map(kind=><option key={kind}>{kind}</option>)}
@@ -2182,7 +2302,19 @@ function Workbench() {
   const [bufferDays,setBufferDays] = useState(1);
   const [collapsed,setCollapsed] = useState<Set<string>>(new Set());
   const [basketFocus,setBasketFocus]=useState<{id:string}>();
+  const [navExpanded,setNavExpanded]=useState<Set<Page>>(new Set());
+  const [riskAll,setRiskAll]=useState(false);
+  const [reviewAll,setReviewAll]=useState(false);
+  const [archiveHint,setArchiveHint]=useState<{title:string;materialId?:number;fileId?:string}>();
+  const [knowledgeFocus,setKnowledgeFocus]=useState<{materialId?:number;fileId?:string}>();
+  const knowledgeRef=useRef<HTMLElement>(null);
   const gantt=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(expandablePages.includes(page))setNavExpanded(current=>{
+      if(current.has(page))return current;
+      const next=new Set(current);next.add(page);return next;
+    });
+  },[page]);
   useEffect(()=>{
     if(!basketFocus)return;
     const row=gantt.current?.querySelector<HTMLElement>('[data-task-id="'+CSS.escape(basketFocus.id)+'"]');
@@ -2243,6 +2375,33 @@ function Workbench() {
       if(destination)setPage(destination);
     });
   }
+  function openProjectFromNav(id:number,destination:Page) {
+    if(id===project?.id)setPage(destination);
+    else switchProject(String(id),destination);
+  }
+  function adoptArchive(data:Detail,message?:string) {
+    const addedMaterial=data.materials.find(item=>!detail?.materials.some(before=>before.id===item.id));
+    const addedFile=(data.files ?? []).find(item=>!(detail?.files ?? []).some(before=>before.id===item.id));
+    setDetail(data);
+    if(message)setNotice(message);
+    if(addedMaterial)setArchiveHint({title:addedMaterial.title,materialId:addedMaterial.id});
+    else if(addedFile)setArchiveHint({title:addedFile.name,fileId:addedFile.id});
+  }
+  useEffect(()=>{
+    if(page!=="知识库" || !knowledgeFocus)return;
+    const root=knowledgeRef.current;
+    setKnowledgeFocus(undefined);
+    if(!root)return;
+    const node=knowledgeFocus.materialId!=null
+      ?root.querySelector<HTMLElement>('[data-material-id="'+knowledgeFocus.materialId+'"]')
+      :root.querySelector<HTMLElement>('[data-file-id="'+knowledgeFocus.fileId+'"]');
+    if(!node)return;
+    let scope:HTMLElement|null=node;
+    while(scope){if(scope instanceof HTMLDetailsElement)scope.open=true;scope=scope.parentElement;}
+    node.scrollIntoView({block:"center"});
+    node.classList.add("archiveFlash");
+    window.setTimeout(()=>node.classList.remove("archiveFlash"),2800);
+  },[page,knowledgeFocus]);
   function change(next: Task[]) {
     setTasks(next);
     setDirty(true);
@@ -2445,25 +2604,39 @@ function Workbench() {
       <nav>{workspaceNav.map(group=><details className="navGroup" key={group.title} open>
         <summary>{group.title}</summary>
         <div className="navItems">
-        {group.pages.map(item => <button key={item} className={page===item?"active":""} aria-current={page===item?"page":undefined} disabled={busy} onClick={()=>setPage(item)}>
-        <span aria-hidden="true">{{"任务中心":"☷","临时收集":"⊞","知识库":"▤","AI 助理":"◇","AI 拆解":"✧","待分配池":"▧","项目排期":"▥","月总览":"▦","今日时间表":"◷","番茄钟":"◔","项目风险":"⚑","复盘":"↺"}[item]}</span>{item}
-      </button>)}
+        {group.pages.map(item => expandablePages.includes(item) ?
+          <div className="navExpandable" key={item}>
+            <div className="navRow">
+              <button className="navLink" aria-current={page===item?"page":undefined} disabled={busy}
+                onClick={()=>{if(item==="项目风险")setRiskAll(false);if(item==="复盘")setReviewAll(false);setPage(item);}}>
+                <span aria-hidden="true">{navIcons[item]}</span>{item}
+              </button>
+              <button type="button" className="navCaret" aria-expanded={navExpanded.has(item)}
+                aria-label={navExpanded.has(item)?"收起 "+item+" 的项目分类":"展开 "+item+" 的项目分类"} disabled={busy}
+                onClick={()=>setNavExpanded(current=>{
+                  const next=new Set(current);
+                  if(next.has(item))next.delete(item);else next.add(item);
+                  return next;
+                })}>{navExpanded.has(item)?"▾":"▸"}</button>
+            </div>
+            {navExpanded.has(item) && <div className="navBranches">
+              <NavCategoryTree projects={projects} activeProjectId={project?.id} busy={busy}
+                onOpen={id=>{
+                  if(item==="项目风险")setRiskAll(false);
+                  if(item==="复盘")setReviewAll(false);
+                  openProjectFromNav(id,item);
+                }}
+                onOpenAll={item==="项目风险"?()=>{setRiskAll(true);setPage("项目风险");}
+                  :item==="复盘"?()=>{setReviewAll(true);setPage("复盘");}:undefined}
+                allActive={item==="项目风险"?riskAll:item==="复盘"?reviewAll:undefined}/>
+            </div>}
+          </div>
+        :
+          <button key={item} className={page===item?"active":""} aria-current={page===item?"page":undefined} disabled={busy} onClick={()=>setPage(item)}>
+            <span aria-hidden="true">{navIcons[item]}</span>{item}
+          </button>)}
         </div>
       </details>)}</nav>
-      <details className="navGroup projectTree" open>
-        <summary>当前项目与分类</summary>
-        {[...new Set([...projectCategories,...projects.map(item=>item.category)])].map(category=>{
-          const children=projects.filter(item=>item.category===category);
-          return <details key={category} open={project?.category===category || undefined}>
-            <summary>{category}<small>{children.length}</small></summary>
-            {children.length ? children.map(item=><button key={item.id} type="button"
-              className={item.id===project?.id?"active":""}
-              aria-current={item.id===project?.id?"true":undefined} disabled={busy}
-              onClick={()=>{if(item.id!==project?.id)switchProject(String(item.id));}}>{item.title}</button>)
-              : <small>暂无项目</small>}
-          </details>;
-        })}
-      </details>
     </aside>
     <main>
       {page==="任务中心"?<header className="centerHeading"><h1>任务中心</h1><p>清单 / 看板 / 四象限</p></header>:
@@ -2471,6 +2644,14 @@ function Workbench() {
         onClick={()=>setPage("知识库")}>{project.title}</button></> : "工作区"}</p><h1>{page}</h1></div></header>}
       {error && <p role="alert" className="alert">{error}</p>}
       {notice && <p role="status" className="notice">{notice}</p>}
+      {archiveHint && <p className="notice archiveLocate" role="status">已归档到知识库：{archiveHint.title}{" "}
+        <button type="button" disabled={busy} onClick={()=>{
+          setKnowledgeFocus({materialId:archiveHint.materialId,fileId:archiveHint.fileId});
+          setPage("知识库");
+          setArchiveHint(undefined);
+        }}>在知识库查看</button>
+        <button type="button" className="archiveDismiss" aria-label="关闭归档提示" onClick={()=>setArchiveHint(undefined)}>×</button>
+      </p>}
       {busy && <p role="status" className="notice">处理中…</p>}
       {page==="任务中心" && <TaskCenter projects={projects} project={project} busy={busy} run={run}
         onUpdated={data=>{if(data.project.id===project?.id)setDetail(data);}}
@@ -2488,20 +2669,18 @@ function Workbench() {
       {(page==="临时收集" || page==="今日时间表" || page==="番茄钟" || page==="项目排期") && <InterruptionPanel project={project} busy={busy} run={run} timer={pomodoro} onSchedule={page==="今日时间表" || page==="项目排期"} refresh={async()=>{
         if(page==="今日时间表"){setAiPlan(undefined);setSchedule(await api<DayTask[]>("/day/"+day));}
       }}/>}
+      {page==="新建项目" && <NewProject busy={busy} dirty={dirty} run={run} onCreated={async id=>{
+        setProjects(await api<Project[]>("/projects"));
+        receive(await api<Detail>("/projects/"+id));
+        setGoal("");
+        setNotice("项目已创建。可在侧栏「知识库」录入资料，或在「AI 拆解」开始分析。");
+      }}/>}
       {page==="临时收集" && <Inbox project={project} busy={busy} run={run} onArchive={async()=>{
-        setDetail(await api<Detail>(projectPath));
-        setNotice("资料已移入项目知识库。");
+        adoptArchive(await api<Detail>(projectPath),"资料已移入项目知识库。");
       }} onScheduled={async()=>{
         setDetail(await api<Detail>(projectPath));
       }} />}
-      {page==="知识库" && <div className="two">
-        <NewProject busy={busy} dirty={dirty} run={run} onCreated={async id=>{
-          setProjects(await api<Project[]>("/projects"));
-          receive(await api<Detail>("/projects/"+id));
-          setGoal("");
-          setNotice("项目已创建。");
-        }}/>
-        <section className="card" key={project?.id ?? "no-project"}><div className="sectionHead"><h2>项目资料</h2>
+      {page==="知识库" && <section className="card" key={project?.id ?? "no-project"} ref={knowledgeRef}><div className="sectionHead"><h2>项目资料</h2>
           {project && <button className="danger" disabled={busy} onClick={deleteCurrentProject}>删除当前项目</button>}
         </div>
           {project ? <>
@@ -2510,7 +2689,7 @@ function Workbench() {
             <LocalFileDraft path={projectPath} busy={busy} run={run} saved={data=>{setDetail(data);setNotice("文件已保存到 data 下的项目目录，并加入知识库。");}}/>
             <details className="knowledgeModule"><summary>项目文件 · {detail?.files?.length ?? 0} 个</summary>
               <p className="muted">原件保存在本地项目目录。可提取的正文会进入知识库，供 AI 问答和拆解引用。</p>
-              {(detail?.files ?? []).length>0 && <ul>{detail?.files?.map(file=><li key={file.id}>
+              {(detail?.files ?? []).length>0 && <ul>{detail?.files?.map(file=><li key={file.id} data-file-id={file.id}>
                 <a href={"/api"+projectPath+"/files/"+file.id}>{file.name}</a>{" "}
                 <small>{Math.ceil(file.size_bytes/1024)} KB · {file.material_id?"正文已入库":"已保存原件"}</small>
                 {file.material_id && <FileRewrite path={projectPath} fileId={file.id} busy={busy} run={run} saved={data=>{
@@ -2549,12 +2728,12 @@ function Workbench() {
             </form>
             </details>
             {detail && <MaterialArchive detail={detail} busy={busy} run={run} saved={setDetail}/>}
-          </> : <p className="muted">创建项目后可以录入资料。</p>}
-        </section>
-      </div>}
+          </> : <p className="muted">还没有选中的项目。{" "}
+            <button type="button" className="projectLink" onClick={()=>setPage("新建项目")}>去新建项目</button></p>}
+        </section>}
       {page==="AI 助理" && <>
         <div className="assistantModel"><ModelConnection busy={busy} run={run} notify={setNotice}/></div>
-        {detail && <KnowledgeChat key={detail.project.id} detail={detail} busy={busy} run={run} saved={setDetail}
+        {detail && <KnowledgeChat key={detail.project.id} detail={detail} busy={busy} run={run} saved={data=>adoptArchive(data)}
           notify={setNotice} dirty={dirty} openMonth={(data,day)=>{
             receive(data);
             setMonth(day.slice(0,7));
@@ -2615,7 +2794,7 @@ function Workbench() {
           <p className="muted">在项目排期最后核对色块和日期，点「确认应用」后同步到正式看板。</p>
           <button className="primary" disabled={busy} onClick={()=>{setOfficial(false);setPage("项目排期");}}>打开待确认排期</button>
         </div> : <WorkflowReview key={detail.project.id+":"+workflowStep} step={workflowStep} detail={detail}
-          busy={busy} run={run} saved={setDetail} notify={setNotice} />}
+          busy={busy} run={run} saved={data=>adoptArchive(data)} notify={setNotice} />}
       </section>}
       {page==="项目排期" && <div className="planningLayout"><section className="card">
         <div className="sectionHead"><div><h2>项目排期</h2><p className="muted">{official ? "已发布的任务" : dirty ? "草稿有未保存修改" : detail?.draft.applied ? "草稿已应用" : "待确认草稿"}</p></div>
@@ -2626,9 +2805,9 @@ function Workbench() {
           {detail && official && !!detail.official.length && <button disabled={busy} onClick={()=>void run(async()=>{
             const lines=detail.official.map(task=>"- "+task.title+" · "+task.starts+" 至 "+task.ends+
               (task.deadline?" · 截止 "+task.deadline:""));
-            setDetail(await api<Detail>(projectPath+"/files/markdown","POST",{title:"正式排期 "+today,
-              body:"# "+detail.project.title+" · 正式排期\n\n"+lines.join("\n")}));
-            setNotice("排期已另存到知识库的项目文件区。");
+            const data=await api<Detail>(projectPath+"/files/markdown","POST",{title:"正式排期 "+today,
+              body:"# "+detail.project.title+" · 正式排期\n\n"+lines.join("\n")});
+            adoptArchive(data,"排期已另存到知识库的项目文件区。");
           })}>导出排期为 Markdown</button>}
           <div className="actions">
             <div className="viewToggle" aria-label="排期状态">
@@ -2771,9 +2950,10 @@ function Workbench() {
         <TimetableImport key={month} anchor={month===today.slice(0,7)?today:month+"-01"} busy={busy} run={run}
           setNotice={setNotice} onImported={()=>setMonthRefresh(value=>value+1)}/>
       </MonthOverview>{pendingSidebar}</div>}
-      {page==="项目风险" && <ProjectRisks key={project?.id} project={project} tasks={detail?.official ?? []} progress={detail?.progress ?? []} openDay={openDay} />}
-      {page==="复盘" && <Review key={detail?.project.id} detail={detail} busy={busy} run={run} onSaved={data=>{
-        setDetail(data);setNotice("复盘已保存到当前项目知识库。");
+      {page==="项目风险" && <ProjectRisks key={project?.id} project={project} tasks={detail?.official ?? []} progress={detail?.progress ?? []} openDay={openDay}
+        allMode={riskAll} onAllModeChange={setRiskAll}/>}
+      {page==="复盘" && <Review key={detail?.project.id} detail={detail} busy={busy} run={run} allMode={reviewAll} onAllModeChange={setReviewAll} onSaved={data=>{
+        adoptArchive(data,"复盘已保存到当前项目知识库。");
       }}/>}
       {page==="今日时间表" && <section className="card">
         <div className="sectionHead pendingDateTarget" {...dropOn(day)}>

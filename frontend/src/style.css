@@ -23,53 +23,84 @@ nav button.active{background:#eedfcd;color:#674226;font-weight:700}
 .navGroup>summary:hover{background:#f7eee3}
 .navGroup>summary:focus-visible{outline:2px solid #92653d;outline-offset:2px}
 .navItems{display:grid;gap:3px}
-.projectTree{border-top:1px solid var(--rule);padding-top:12px}
-.projectTree details{padding:5px 8px;margin-top:5px;border-top:0}
-.projectTree summary small{display:inline;margin-left:6px}
-.projectTree details>button{display:block;margin:3px 0 0 13px;border:0;text-align:left;padding:4px 6px;background:transparent;overflow-wrap:anywhere}
-.projectTree details>button.active{background:#eedfcd;color:#674226;font-weight:700}
+.navExpandable{display:grid;gap:2px}
+.navBranches .navAll{display:flex;align-items:center;gap:7px;width:100%;border:0;background:transparent;text-align:left;padding:5px 6px;margin:0 0 2px;border-radius:8px;color:var(--ink)}
+.navBranches .navAll span{width:18px;text-align:center}
+.navBranches .navAll:hover:not(:disabled){background:#f7eee3}
+.navBranches .navAll.active{background:#eedfcd;color:#674226;font-weight:700}
+.navRow{display:flex;align-items:stretch;gap:4px}
+.navRow .navLink{flex:1;min-width:0}
+.navCaret{flex:0 0 auto;align-items:center;justify-content:center;width:30px;padding:6px 2px;gap:0;border:0;background:transparent;color:#8a7a63;font-size:11px}
+.navCaret:hover:not(:disabled){background:#f7eee3;color:#674226}
+.navBranches{display:grid;gap:2px;margin:2px 0 4px 16px;padding-left:8px;border-left:2px solid var(--rule)}
+.navBranches details{padding:4px 6px;margin-top:2px;border-top:0}
+.navBranches summary{font-size:13px;color:#5c5245;padding:3px 4px;border-radius:6px;overflow-wrap:anywhere}
+.navBranches summary:hover{background:#f7eee3}
+.navBranches summary small{display:inline;margin-left:6px}
+.navBranches details>button{display:block;margin:2px 0 0 12px;border:0;text-align:left;padding:4px 6px;background:transparent;overflow-wrap:anywhere}
+.navBranches details>button.active{background:#eedfcd;color:#674226;font-weight:700}
+.chatComposer{display:grid;gap:8px}
+.chatInputRow{display:flex;align-items:flex-end;gap:8px}
+.chatInputRow textarea{flex:1;min-width:0}
+.chatInputRow .primary{flex:none}
+.chatPlus{position:relative;flex:none}
+.chatPlusButton{width:40px;height:40px;padding:0;align-items:center;justify-content:center;gap:0;border-radius:10px;border:1px solid var(--rule);background:var(--paper);color:var(--ink);font-size:19px;line-height:1}
+.chatPlusButton:hover:not(:disabled){background:#f7eee3}
+.chatPlusMenu{position:absolute;bottom:calc(100% + 6px);left:0;z-index:6;display:grid;min-width:132px;padding:6px;background:#fffdf9;border:1px solid var(--rule);border-radius:10px;box-shadow:0 6px 18px rgba(104,69,40,.16)}
+.chatPlusMenu button{display:block;width:100%;border:0;background:transparent;text-align:left;padding:8px 10px;border-radius:8px}
+.chatPlusMenu button:hover:not(:disabled){background:#f7eee3}
+.chatAttachment{display:flex;align-items:center;gap:8px;padding:7px 10px;background:#f6efe6;border:1px solid var(--rule);border-radius:10px}
+.chatAttachment strong{flex:1;min-width:0;overflow-wrap:anywhere;font-size:13px}
+.chatAttachment small{color:var(--muted)}
+.chatAttachment button{border:0;background:transparent;color:#8a7a63;font-size:16px;padding:2px 8px;border-radius:8px}
+.chatAttachment button:hover:not(:disabled){background:#eedfcd;color:#674226}
+.archiveLocate{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.archiveDismiss{margin-left:auto;border:0;background:transparent;color:#8a7a63;font-size:16px;padding:2px 8px;border-radius:8px}
+.archiveDismiss:hover{background:#eedfcd;color:#674226}
+@keyframes archiveFlashKey{0%{background:#f3e2c8}100%{background:transparent}}
+.archiveFlash{animation:archiveFlashKey 2.8s ease-out}
 .projectLink{border:0;background:transparent;color:var(--ink);padding:0;text-decoration:underline;text-underline-offset:3px}
-.centerShell{background:#f3f5f9}
-.centerShell>aside{background:#fff;border-color:#e4e8f0}
-.centerShell .brand>span,.centerShell .centerPrimary,.centerViews button[aria-pressed=true],.centerFilters button[aria-pressed=true]{background:#4055cb;color:#fff;border-color:#4055cb}
-.centerShell nav button.active{background:#e9edff;color:#3146b3}
+.centerPrimary{background:#805333;color:#fff;border-color:#805333}
+.centerPrimary:hover:not(:disabled){background:#6e462c;border-color:#6e462c}
 .centerHeading{justify-content:flex-start;align-items:baseline;margin-bottom:14px}
-.centerHeading h1{color:#192238}
-.centerHeading p{color:#596579;font-size:13px}
-.taskCenter{display:grid;gap:12px;min-width:0;color:#192238}
+.centerHeading h1{color:var(--ink)}
+.centerHeading p{color:var(--muted);font-size:13px}
+.taskCenter{display:grid;gap:12px;min-width:0}
 .centerStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.centerStats>div{display:flex;align-items:center;gap:12px;padding:15px;background:#fff;border:1px solid #e2e7ef;border-radius:12px}
+.centerStats>div{display:flex;align-items:center;gap:12px;padding:15px;background:var(--paper);border:1px solid var(--rule);border-radius:12px}
 .centerStats strong{font-size:26px;line-height:1.2}
-.centerStats small,.centerTaskMeta{color:#5c677a}
-.centerStatIcon{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:9px;font-weight:bold;background:#e9edff;color:#4055cb}
-.centerStatIcon.dueIcon{background:#fce9ed;color:#a92d43}
-.centerStatIcon.doneIcon{background:#e5f5e9;color:#247340}
+.centerStats small,.centerTaskMeta{color:var(--muted)}
+.centerStatIcon{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:9px;font-weight:bold;background:var(--soft);color:#805333}
+.centerStatIcon.dueIcon{background:#f7e3de;color:#9a392e}
+.centerStatIcon.doneIcon{background:#e9efe0;color:#4d6b3f}
 .centerToolbar,.centerFilters,.centerViews,.centerTaskActions,.centerTaskMeta{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
 .centerToolbar{justify-content:space-between}
 .centerFilters button{border-radius:20px;font-size:13px;padding:5px 10px}
 .centerFilters small{display:inline;color:inherit}
-.centerViews{padding:4px;background:#fff;border:1px solid #e2e7ef;border-radius:9px}
-.centerViews button{padding:4px 13px;font-size:13px;border-color:transparent}
+.centerFilters button[aria-pressed=true]{background:#eedfcd;color:#674226;border-color:#c7a784}
+.centerViews{padding:4px;background:#f6eee3;border:1px solid var(--rule);border-radius:9px}
+.centerViews button{padding:4px 13px;font-size:13px;border-color:transparent;background:transparent}
+.centerViews button[aria-pressed=true]{background:var(--paper);box-shadow:0 0 0 1px var(--rule)}
 .centerGroups{display:grid;gap:14px}
 .centerGroups.board{grid-template-columns:repeat(3,minmax(0,1fr))}
 .centerGroups.quadrants{grid-template-columns:repeat(2,minmax(0,1fr))}
 .centerGroup{min-width:0;display:grid;gap:8px;align-content:start}
-.centerGroups.board .centerGroup,.centerGroups.quadrants .centerGroup{background:#edf0f6;border-radius:10px;padding:10px}
+.centerGroups.board .centerGroup,.centerGroups.quadrants .centerGroup{background:#f6eee3;border-radius:10px;padding:10px}
 .centerGroup h2{font-size:14px}
 .centerGroup h2 small{display:inline;margin-left:4px}
-.centerTask{display:flex;align-items:flex-start;gap:10px;min-width:0;padding:11px 12px;background:#fff;border:1px solid #e2e7ef;border-radius:10px}
+.centerTask{display:flex;align-items:flex-start;gap:10px;min-width:0;padding:11px 12px;background:var(--paper);border:1px solid var(--rule);border-radius:10px}
 .centerTaskBody{flex:1;min-width:0;overflow-wrap:anywhere}
 .centerTaskMeta{margin-top:4px;font-size:12px}
-.centerCategory{border-radius:12px;padding:2px 7px;background:#edf0ff;color:#3042a1}
+.centerCategory{border-radius:12px;padding:2px 7px;background:#efe3d1;color:#6b5233}
 .centerCategory[data-category="竞赛"]{background:#f1e9fd;color:#63389a}
 .centerCategory[data-category="考研"]{background:#e2f3ef;color:#176250}
 .centerCategory[data-category="副业"]{background:#fceccd;color:#825318}
 .centerCategory[data-category="学校作业"]{background:#fbe9ef;color:#973758}
-.centerCheck{flex:none;display:grid;place-items:center;width:23px;height:23px;padding:0;border:1px solid #a9b4d0;border-radius:50%;color:#3550c1;background:#fff}
+.centerCheck{flex:none;display:grid;place-items:center;width:23px;height:23px;padding:0;border:1px solid #bb9978;border-radius:50%;color:#805333;background:var(--paper)}
 .centerTaskActions button,.centerTaskActions select{font-size:12px;padding:3px 7px}
-.centerTaskActions button[aria-pressed=true]{color:#80540d;background:#fff2d3}
+.centerTaskActions button[aria-pressed=true]{color:#674226;background:#eedfcd}
 .centerGroups.board .centerTask,.centerGroups.quadrants .centerTask{flex-wrap:wrap}
-.centerDialog{width:min(92vw,420px);border:1px solid #dce2ed;border-radius:12px;padding:20px}
+.centerDialog{width:min(92vw,420px);border:1px solid var(--rule);border-radius:12px;padding:20px;background:var(--paper)}
 .centerDialog form{display:grid;gap:10px;margin-top:12px}
 @media(max-width:1050px){.centerGroups.board,.centerGroups.quadrants{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:540px){.centerStats{grid-template-columns:minmax(0,1fr)}}
